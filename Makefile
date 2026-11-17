@@ -7,10 +7,10 @@
 # make install    App nach /Applications, axisctl nach /usr/local/bin
 # make clean
 #
-# Build-Ordner liegt bewusst außerhalb des Repos: Das Repo liegt in Nextcloud, dessen
-# File Provider erweiterte Attribute setzt -> codesign bricht mit „resource fork,
-# Finder information, or similar detritus not allowed“ ab. Außerdem synct Nextcloud
-# sonst Gigabytes an Zwischendateien.
+# Build-Ordner liegt bewusst außerhalb des Repos (hält das Repo sauber; schützt vor
+# Sync-Diensten wie Nextcloud, deren erweiterte Attribute codesign mit „resource fork,
+# Finder information, or similar detritus not allowed“ abbrechen lassen).
+# Binaries mit install -m 755 kopieren: cp über eine vorhandene Datei behält deren Modus.
 
 APP_NAME  := Axis IP Tool
 BUNDLE_ID := io.github.reschcloud.AxisIpTool
@@ -36,14 +36,14 @@ test:
 cli:
 	$(SWIFT) build -c release $(SWIFTOPTS) $(ARCHS) --product axisctl
 	@mkdir -p $(OUT)
-	cp "$$($(SWIFT) build -c release $(SWIFTOPTS) $(ARCHS) --show-bin-path)/axisctl" $(OUT)/axisctl
+	install -m 755 "$$($(SWIFT) build -c release $(SWIFTOPTS) $(ARCHS) --show-bin-path)/axisctl" $(OUT)/axisctl
 	codesign --force --sign "$(SIGN_ID)" --options runtime $(OUT)/axisctl
 
 app:
 	$(SWIFT) build -c release $(SWIFTOPTS) $(ARCHS) --product AxisIPTool
 	rm -rf "$(APP)"
 	mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources"
-	cp "$$($(SWIFT) build -c release $(SWIFTOPTS) $(ARCHS) --show-bin-path)/AxisIPTool" "$(APP)/Contents/MacOS/AxisIPTool"
+	install -m 755 "$$($(SWIFT) build -c release $(SWIFTOPTS) $(ARCHS) --show-bin-path)/AxisIPTool" "$(APP)/Contents/MacOS/AxisIPTool"
 	sed -e 's/@VERSION@/$(VERSION)/g' -e 's/@BUNDLE_ID@/$(BUNDLE_ID)/g' \
 		Resources/Info.plist > "$(APP)/Contents/Info.plist"
 	xattr -cr "$(APP)"

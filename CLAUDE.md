@@ -7,7 +7,8 @@ Sprache für UI-Texte, Kommentare und Commit-Messages: **Deutsch**.
 
 ## Referenz: Linux-Variante
 
-`../axis_ip_tool_linux` (Go, GTK) ist funktional das Vorbild. Keine gemeinsame Codebasis, aber
+`axis_ip_tool_linux` (Go, GTK) ist funktional das Vorbild. Lokaler Pfad steht in
+`CLAUDE.local.md` (nicht im Repo; nur lesen), sonst github.com/reschcloud/axis-ip-tool-linux. Keine gemeinsame Codebasis, aber
 gleiches Verhalten. Bei Unklarheiten zuerst dort nachsehen: `CLAUDE.md` (Fallstricke!),
 `internal/axis/*.go` (VAPIX, Suche, Registry, Mehrfachkonfiguration) und die Go-Tests als
 Vorlage für Swift-Tests.
@@ -27,10 +28,10 @@ make cli         # nur axisctl (baut auch ohne Xcode)
   Nach der Installation: `sudo xcode-select -s /Applications/Xcode.app`. `axisctl` baut auch mit
   den Command Line Tools. Es gibt bewusst kein `.xcodeproj` – Xcode öffnet `Package.swift` direkt.
 - **Build-Ordner liegt außerhalb des Repos** (`~/Library/Caches/axis_ip_tool_macos/build`, im
-  Makefile `SCRATCH`). Das Repo liegt in Nextcloud; dessen File Provider setzt erweiterte
+  Makefile `SCRATCH`). Das Repo lag früher in Nextcloud; dessen File Provider setzt erweiterte
   Attribute, an denen `codesign` scheitert („resource fork, Finder information, or similar
-  detritus not allowed“). Direkte Aufrufe daher immer mit `--scratch-path`, nie nacktes
-  `swift build` (legt `.build/` im Nextcloud-Ordner an).
+  detritus not allowed“). Inzwischen liegt es ungesynct unter `~/Documents`, die Regel bleibt
+  trotzdem: direkte Aufrufe immer mit `--scratch-path`, kein nacktes `swift build`.
 
 ## Architektur
 
@@ -46,5 +47,6 @@ make cli         # nur axisctl (baut auch ohne Xcode)
 - Schritt 1 der Reihenfolge aus SPEC.md §8 erledigt: Package-Gerüst, Makefile, Info.plist,
   `AxisDevice` + `DeviceRegistry` (portiert inkl. Tests aus `registry_test.go`), App zeigt leere
   Tabelle, `axisctl version`.
-- Tests und App-Build sind noch **nicht gelaufen** (Xcode fehlte); CLI-Build (Universal) geht.
+- Mit Xcode 27.2: `make test` (8 Tests grün), `make` (App + CLI, Universal arm64/x86_64,
+  ad hoc signiert) und `make run` laufen.
 - Nächster Schritt: `VapixClient` mit eigener Digest-Auth (MD5/SHA-256) + Fake-Kamera-Tests.

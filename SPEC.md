@@ -139,7 +139,7 @@ Ein Swift Package mit drei Zielen, kein Helper mehr.
 ## 8. Anleitung für Claude Code (Inhalt für CLAUDE.md)
 
 - Projekt: native macOS-App „Axis IP Tool“ plus CLI `axisctl` in Swift/SwiftUI; diese Spezifikation liegt als SPEC.md im Repo
-- Referenz für Verhalten und Fallstricke ist die Linux-Variante im Nachbarordner `../axis_ip_tool_linux` (CLAUDE.md, `internal/axis`): bei Unklarheiten dort nachsehen, Ergebnisse gleich halten
+- Referenz für Verhalten und Fallstricke ist die Linux-Variante `axis_ip_tool_linux` (Pfad siehe CLAUDE.md; dort CLAUDE.md, `internal/axis`): bei Unklarheiten dort nachsehen, Ergebnisse gleich halten
 - Keine Fremdabhängigkeiten, nur Apple-Frameworks; Kernlogik in `AxisCore`, App und CLI dünn
 - Bauen und testen mit `make` bzw. `swift build` und `swift test`; nie nacktes `swift build` im Repo, der Build-Ordner gehört nach `~/Library/Caches`
 - Reihenfolge:
