@@ -65,5 +65,6 @@ make cli         # nur axisctl (baut auch ohne Xcode)
 - Schritt 2 erledigt: `VapixClient` mit Digest + Fake-Kamera-Tests (alle Go-Tests aus
   `vapix_test.go` portiert, dazu RFC-7616-Testvektoren und HTTPS); 24 Tests grün.
   Noch nicht an einer echten Kamera geprüft.
-- Nächster Schritt laut SPEC.md §8: 3. Anreicherung (`basicdeviceinfo`, `systemready`,
-  HTTPS-Erkennung) – Vorlage: Linux `discovery.go` (`enrich`).
+- Schritt 3 erledigt: `Enrichment.enrich` (wie Linux `enrich`, 6 s Zeitgrenze, liefert auch
+  dann ein Teilergebnis; `nil` nur bei abgebrochener Suche) + `EnrichThrottle` (30 s je IP:Port).
+- Nächster Schritt laut SPEC.md §8: 4. Bonjour, dann SSDP (`DiscoveryService`).

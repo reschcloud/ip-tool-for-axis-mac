@@ -25,6 +25,9 @@ final class FakeCamera: @unchecked Sendable {
     var ntp: [String: Any] = [:]
     /// Digest mit SHA-256 statt MD5 anbieten
     var sha256 = false
+    /// Verbindungen annehmen, aber nie antworten (Zeitüberschreitung testen)
+    var hang = false
+    private var hanging: [NWConnection] = []
 
     static let realm = "AXIS_TEST"
     static let nonce = "abc123"
@@ -67,7 +70,10 @@ final class FakeCamera: @unchecked Sendable {
         return cam
     }
 
-    func stop() { listener?.cancel() }
+    func stop() {
+        listener?.cancel()
+        with { $0.hanging.forEach { $0.cancel() } }
+    }
 
     struct NoIdentity: Error {}
 
@@ -103,6 +109,7 @@ final class FakeCamera: @unchecked Sendable {
             var buf = buffer
             if let data { buf.append(data) }
             if let req = Self.parse(buf) {
+                if self.with({ cam in cam.hang ? { cam.hanging.append(conn); return true }() : false }) { return }
                 let (status, headers, body) = self.handleLocked(req)
                 var head = "HTTP/1.1 \(status) \(Self.reason(status))\r\nContent-Length: \(body.count)\r\nConnection: close\r\n"
                 for (k, v) in headers { head += "\(k): \(v)\r\n" }
