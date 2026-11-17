@@ -19,6 +19,7 @@ let package = Package(
         .executableTarget(name: "AxisIPTool", dependencies: ["AxisCore"]),
         // Kommandozeile
         .executableTarget(name: "axisctl", dependencies: ["AxisCore"]),
-        .testTarget(name: "AxisCoreTests", dependencies: ["AxisCore"]),
+        // Fixtures/fake-camera.p12: selbst signiertes Testzertifikat (Passwort „test“)
+        .testTarget(name: "AxisCoreTests", dependencies: ["AxisCore"], resources: [.copy("Fixtures")]),
     ]
 )

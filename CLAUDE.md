@@ -36,11 +36,22 @@ make cli         # nur axisctl (baut auch ohne Xcode)
 ## Architektur
 
 - `Sources/AxisCore` – alles Geräte-Spezifische, ohne UI. Bisher: `AxisDevice` (Modell, Merge,
-  Status), `DeviceRegistry` (Zusammenführen; Schlüssel = Seriennummer, sonst IP), `Version`.
+  Status), `DeviceRegistry` (Zusammenführen; Schlüssel = Seriennummer, sonst IP), `Version`,
+  `VapixClient` (actor; alle VAPIX-Aufrufe wie Linux `vapix.go` inkl. param.cgi-Rückfällen,
+  `VapixError.isAuth` = „neu anmelden“), `DigestAuth` (MD5/SHA-256, CryptoKit),
+  `NetworkConfig`/`NTPConfig` (+ `validate()`, Masken-Helfer).
+- HTTPS: `HTTPSProbe` prüft per TLS-Handshake (NWConnection, 2 min gecacht), sonst HTTP.
+  Gemeinsame `URLSession` ohne Proxy/Cookies/Credential-Storage akzeptiert jedes Zertifikat.
+  401 beantwortet nie URLSession selbst (`performDefaultHandling`), sondern `VapixClient`.
+  URLSession fasst mehrere `WWW-Authenticate`-Header zu einem zusammen → `AuthChallenge.parse`
+  zerlegt das.
 - `Sources/AxisIPTool` – SwiftUI-App, wird vom Makefile mit `Resources/Info.plist` zum Bundle
   `Axis IP Tool.app` gepackt (Bundle-ID `io.github.reschcloud.AxisIpTool`).
 - `Sources/axisctl` – CLI, Unterbefehle wie Linux.
-- `Tests/AxisCoreTests` – Swift Testing.
+- `Tests/AxisCoreTests` – Swift Testing. `FakeCamera` = lokaler HTTP(S)-Server auf `NWListener`
+  (Port von Linux `fakeCamera`, zusätzlich SHA-256-Modus). HTTPS-Test nutzt
+  `Fixtures/fake-camera.p12` (selbst signiert, Passwort „test“, nur im Speicher importiert →
+  macOS 15+). In Tests `httpsPort: 1` übergeben (geschlossen → HTTP), Tests laufen parallel.
 
 ## Stand
 
@@ -49,4 +60,8 @@ make cli         # nur axisctl (baut auch ohne Xcode)
   Tabelle, `axisctl version`.
 - Mit Xcode 27.2: `make test` (8 Tests grün), `make` (App + CLI, Universal arm64/x86_64,
   ad hoc signiert) und `make run` laufen.
-- Nächster Schritt: `VapixClient` mit eigener Digest-Auth (MD5/SHA-256) + Fake-Kamera-Tests.
+- Schritt 2 erledigt: `VapixClient` mit Digest + Fake-Kamera-Tests (alle Go-Tests aus
+  `vapix_test.go` portiert, dazu RFC-7616-Testvektoren und HTTPS); 24 Tests grün.
+  Noch nicht an einer echten Kamera geprüft.
+- Nächster Schritt laut SPEC.md §8: 3. Anreicherung (`basicdeviceinfo`, `systemready`,
+  HTTPS-Erkennung) – Vorlage: Linux `discovery.go` (`enrich`).
