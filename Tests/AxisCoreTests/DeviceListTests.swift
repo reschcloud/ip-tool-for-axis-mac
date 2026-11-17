@@ -76,8 +76,8 @@ private func found(_ serial: String, _ cam: FakeCamera, locked: Bool = true, nee
         list.apply(found("ACCC8E0000C1", cam, locked: false, needsSetup: true))
         let d = try #require(list.registry["ACCC8E0000C1"])
         #expect(list.status(d) == .noPassword && list.canClickStatus(d))
-        list.statusClicked(d.key)
-        #expect(list.loginRequest == nil && list.notice != nil)
+        list.statusClicked(d.key) // opens the initial password dialog instead
+        #expect(list.loginRequest == nil && list.passwordRequest?.key == d.key)
         // Not offered as a candidate for “use for all” either
         list.apply(found("ACCC8E0000C2", cam))
         #expect(list.loginCandidates(except: "ACCC8E0000C2").isEmpty)

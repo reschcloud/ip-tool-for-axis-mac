@@ -25,6 +25,15 @@ struct AxisIPToolApp: App {
                 Button(tr("Log In …")) { model.selectedDevice.map { model.requestLogin($0.key) } }
                     .keyboardShortcut("l")
                     .disabled(model.selectedDevice.map { $0.online && $0.needsSetup != true } != true)
+                Divider()
+                Button(tr("Set Password …")) { model.openSelected(.setPassword) }
+                    .disabled(model.selectedDevice.map { $0.online && $0.needsSetup == true } != true)
+                Button(tr("Network …")) { model.openSelected(.network) }
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
+                    .disabled(model.selectedDevice?.online != true)
+                Button(tr("Date & Time …")) { model.openSelected(.dateTime) }
+                    .keyboardShortcut("t", modifiers: [.command, .shift])
+                    .disabled(model.selectedDevice?.online != true)
             }
         }
 
@@ -62,6 +71,12 @@ extension DeviceList {
     /// The selected device if exactly one is selected.
     var selectedDevice: AxisDevice? {
         selection.count == 1 ? selection.first.flatMap { registry[$0] } : nil
+    }
+
+    /// Starts `action` for the selected device.
+    func openSelected(_ action: DeviceAction) {
+        guard let key = selectedDevice?.key else { return }
+        Task { await open(action, key) }
     }
 }
 

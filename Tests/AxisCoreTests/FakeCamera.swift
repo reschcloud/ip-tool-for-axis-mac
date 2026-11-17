@@ -26,6 +26,9 @@ final class FakeCamera: @unchecked Sendable {
     var ntp: [String: Any] = [:]
     /// offer digest with SHA-256 instead of MD5
     var sha256 = false
+    var timeZone = ""
+    /// setDateTime was called
+    var dateTimeSet = false
     /// accept connections but never answer (to test timeouts)
     var hang = false
     private var hanging: [NWConnection] = []
@@ -271,7 +274,16 @@ final class FakeCamera: @unchecked Sendable {
                 </root>
                 """)
         case "/axis-cgi/time.cgi":
-            return text(#"{"error":{"code":2002,"message":"Invalid time zone"}}"#)
+            if method == "setTimeZone" {
+                let tz = params["timeZone"] as? String ?? ""
+                guard TimeZone(identifier: tz) != nil else {
+                    return text(#"{"error":{"code":2002,"message":"Invalid time zone"}}"#)
+                }
+                timeZone = tz
+            } else if method == "setDateTime" {
+                dateTimeSet = true
+            }
+            return text(#"{"data":{}}"#)
         default:
             return (404, [], Data())
         }

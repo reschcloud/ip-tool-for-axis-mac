@@ -120,6 +120,53 @@ public func deviceTable(_ devices: [AxisDevice], httpsOnly: Bool) -> String {
     return formatTable(header, rows)
 }
 
+/// `axisctl net`: applies -dhcp, -ip A/PREFIX (with -gw), -hostname (or “dhcp”) and -dns A,B
+/// (or “dhcp”) to the current configuration. A missing prefix keeps the current one.
+public func applyNetworkArguments(_ a: Arguments, to current: NetworkConfig) throws(ConfigError) -> NetworkConfig {
+    var cfg = current
+    if a.bool("dhcp") {
+        cfg.dhcp = true
+    } else if let ip = a["ip"], !ip.isEmpty {
+        let parts = ip.split(separator: "/", maxSplits: 1).map(String.init)
+        cfg.dhcp = false
+        cfg.address = parts[0]
+        if parts.count == 2 { cfg.prefix = try parsePrefix(parts[1]) }
+        if let gw = a["gw"], !gw.isEmpty { cfg.gateway = gw }
+    }
+    switch a["hostname"] {
+    case nil, "": break
+    case "dhcp": cfg.hostnameFromDHCP = true
+    case let h?: cfg.hostnameFromDHCP = false; cfg.hostname = h
+    }
+    switch a["dns"] {
+    case nil, "": break
+    case "dhcp": cfg.dnsFromDHCP = true
+    case let list?:
+        cfg.dnsFromDHCP = false
+        cfg.dns = list.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+    return cfg
+}
+
+/// `axisctl time -ntp`: “off”, “dhcp” or servers separated by commas. Switching off keeps the
+/// old servers on the device.
+public func ntpFromArgument(_ s: String, old: NTPConfig?) -> NTPConfig {
+    var cfg = NTPConfig(enabled: true)
+    switch s.lowercased() {
+    case "off", "aus": cfg.enabled = false
+    case "dhcp": cfg.fromDHCP = true
+    default: cfg.servers = s.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+    if let old {
+        cfg.legacy = old.legacy
+        if !cfg.enabled {
+            cfg.fromDHCP = old.fromDHCP
+            cfg.servers = old.servers
+        }
+    }
+    return cfg
+}
+
 /// Error text for users: connection problems name the device instead of “The request timed out.”
 public func userMessage(for error: any Error, host: String) -> String {
     if let e = error as? URLError {

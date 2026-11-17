@@ -26,6 +26,8 @@ public struct LoginRequest: Identifiable, Sendable, Equatable {
     /// Other devices the credentials can also be tried on
     public var otherCandidates: Int
     public var forAll: Bool
+    /// What to do after a successful login
+    public var then: DeviceAction = .logIn
 }
 
 /// A short message shown at the bottom of the window.
@@ -41,20 +43,24 @@ public final class DeviceList {
     public private(set) var searching = false
     public private(set) var notice: Notice?
     public var loginRequest: LoginRequest?
+    /// The view shows the corresponding dialog while one of these is set (see DeviceActions.swift)
+    public var passwordRequest: PasswordRequest?
+    public var networkRequest: NetworkRequest?
+    public var timeRequest: TimeRequest?
     /// Setting “Use HTTPS only”
     public var httpsOnly: Bool {
         didSet { if httpsOnly != oldValue { options.httpsOnly = httpsOnly; refresh() } }
     }
 
     /// Devices whose login is being checked right now
-    public private(set) var checkingLogin = Set<String>()
-    private var credentials: [String: Credentials] = [:]
+    public internal(set) var checkingLogin = Set<String>()
+    var credentials: [String: Credentials] = [:]
     private var lastUser = "root"
     private var lastForAll = false
     private var options: DiscoveryOptions
     private var discovery: Task<Void, Never>?
     /// Increases with every new search; results of older searches are dropped
-    private var generation = 0
+    var generation = 0
 
     public init(options: DiscoveryOptions = DiscoveryOptions()) {
         self.options = options
@@ -62,6 +68,9 @@ public final class DeviceList {
     }
 
     public var devices: [AxisDevice] { registry.all }
+
+    /// HTTPS port for new clients (only differs in tests)
+    var httpsPort: Int { options.httpsPort }
 
     // MARK: - Discovery
 
@@ -132,7 +141,7 @@ public final class DeviceList {
         case .notLoggedIn, .wrongPassword:
             requestLogin(key)
         case .noPassword:
-            show(tr(format: "%@: no user yet – set a password first", label(d)))
+            requestPassword(key)
         default:
             break
         }
@@ -149,16 +158,17 @@ public final class DeviceList {
     // MARK: - Login
 
     /// Opens the login dialog for `key` (or reports why logging in is impossible).
-    public func requestLogin(_ key: String, error: String? = nil) {
+    public func requestLogin(_ key: String, error: String? = nil, then: DeviceAction = .logIn) {
         guard let d = registry[key], d.online, !d.ip.isEmpty else { return }
         if d.needsSetup == true {
             show(tr(format: "%@: no user yet – set a password first", label(d)))
+            requestPassword(key)
             return
         }
         let others = loginCandidates(except: key).count
         loginRequest = LoginRequest(key: key, title: "\(label(d)) (\(d.ip))",
                                     user: credentials[key]?.user ?? lastUser, error: error,
-                                    otherCandidates: others, forAll: others > 0 && lastForAll)
+                                    otherCandidates: others, forAll: others > 0 && lastForAll, then: then)
     }
 
     public func cancelLogin() { loginRequest = nil }
@@ -179,7 +189,9 @@ public final class DeviceList {
             guard gen == generation, let dev = registry[req.key] else { return }
             credentials[req.key] = creds
             apply(asUpdate(info, dev))
-            show(tr(format: "%@: logged in", label(dev)))
+            if req.then == .logIn { show(tr(format: "%@: logged in", label(dev))) }
+            checkingLogin.remove(req.key)
+            if req.then != .logIn { await open(req.then, req.key) }
             if req.forAll { await unlockOthers(except: req.key, creds) }
         } catch VapixError.noUser {
             guard gen == generation else { return }
@@ -190,7 +202,7 @@ public final class DeviceList {
             guard gen == generation else { return }
             setAuth(req.key, ok: false)
             checkingLogin.remove(req.key)
-            requestLogin(req.key, error: e.localizedDescription)
+            requestLogin(req.key, error: e.localizedDescription, then: req.then)
         } catch {
             guard gen == generation else { return }
             show("\(label(d)): \(userMessage(for: error, host: d.ip))")
@@ -260,7 +272,7 @@ public final class DeviceList {
     }
 
     /// Records whether the credentials for `key` are valid (status column).
-    private func setAuth(_ key: String, ok: Bool) {
+    func setAuth(_ key: String, ok: Bool) {
         guard let d = registry[key] else { return }
         var u = AxisDevice(serial: d.serial, ip: d.ip, port: d.port, online: d.online)
         if ok {
@@ -272,7 +284,7 @@ public final class DeviceList {
         apply(u)
     }
 
-    private func client(_ d: AxisDevice, _ c: Credentials) -> VapixClient {
+    func client(_ d: AxisDevice, _ c: Credentials) -> VapixClient {
         VapixClient(host: d.ip, port: d.port, user: c.user, password: c.password,
                     httpsOnly: httpsOnly, httpsPort: options.httpsPort)
     }

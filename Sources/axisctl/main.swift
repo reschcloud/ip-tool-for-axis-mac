@@ -62,6 +62,58 @@ func cmdInfo(_ args: [String]) async throws {
     print(formatFields(fields))
 }
 
+func cmdInit(_ args: [String]) async throws {
+    let a = try Arguments(args, valueFlags: ["u"])
+    let (host, port) = try parseHostPort(try a.single())
+    currentHost = host
+    let user = a["u"] ?? "root"
+    var password = ProcessInfo.processInfo.environment["AXIS_PASSWORD"] ?? ""
+    var repeated = password
+    if password.isEmpty {
+        password = try readPassword(tr("New password: "))
+        repeated = try readPassword(tr("Repeat: "))
+    }
+    try validateInitialPassword(user: user, password: password, repeated: repeated)
+    let c = VapixClient(host: host, port: port, httpsOnly: httpsOnly)
+    if !(await c.isSecure()) && !httpsOnly {
+        printErr(tr("Warning: the device does not offer HTTPS – the password is sent unencrypted."))
+    }
+    try await c.createInitialUser(user, password: password)
+    print(tr(format: "User “%@” created.", user))
+}
+
+func cmdNet(_ args: [String]) async throws {
+    let a = try Arguments(args, valueFlags: ["u", "ip", "gw", "hostname", "dns"], boolFlags: ["dhcp"])
+    let (host, port) = try parseHostPort(try a.single())
+    currentHost = host
+    guard a.bool("dhcp") || a["ip"] != nil || a["hostname"] != nil || a["dns"] != nil else {
+        throw UsageError(tr("Nothing to change – use -dhcp, -ip, -hostname or -dns"))
+    }
+    let c = try await login(host: host, port: port, user: a["u"] ?? "root")
+    let cfg = try applyNetworkArguments(a, to: try await c.network())
+    try await c.setNetwork(cfg)
+    print(tr("Network settings applied."))
+}
+
+func cmdTime(_ args: [String]) async throws {
+    let a = try Arguments(args, valueFlags: ["u", "tz", "ntp"], boolFlags: ["sync"])
+    let (host, port) = try parseHostPort(try a.single())
+    currentHost = host
+    let tz = a["tz"] ?? TimeZone.current.identifier
+    var sync = a.bool("sync", default: true)
+    let c = try await login(host: host, port: port, user: a["u"] ?? "root")
+    if let arg = a["ntp"], !arg.isEmpty {
+        let cfg = ntpFromArgument(arg, old: try? await c.ntp())
+        try await c.setNTP(cfg)
+        sync = sync && !cfg.enabled
+    } else if let t = try? await c.ntp(), t.enabled {
+        sync = false // the clock comes via NTP
+    }
+    try await c.setTime(timeZone: tz, syncNow: sync)
+    if let t = try? await c.ntp() { print("NTP: " + describeNTP(t)) }
+    print(tr("Date & time set."))
+}
+
 /// Device the current command talks to (for error messages).
 nonisolated(unsafe) var currentHost = ""
 
@@ -97,12 +149,18 @@ do {
         try await cmdList(rest)
     case "info":
         try await cmdInfo(rest)
+    case "init":
+        try await cmdInit(rest)
+    case "net":
+        try await cmdNet(rest)
+    case "time":
+        try await cmdTime(rest)
     case "version", "--version":
         print("axisctl \(AxisIPToolVersion.string)")
     case "", "-h", "--help", "help":
         print(tr(axisctlUsage), terminator: "")
         if command.isEmpty { exit(2) }
-    case "init", "net", "time", "restart", "reset", "batch":
+    case "restart", "reset", "batch":
         printErr(tr(format: "axisctl: “%@” is not implemented yet", command))
         exit(2)
     default:

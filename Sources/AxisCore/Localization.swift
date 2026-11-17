@@ -54,7 +54,7 @@ public let axisctlUsage = """
     Login: -u USER (default root), password from $AXIS_PASSWORD or prompted.
     Connection: HTTPS if the device offers it (certificate not verified), otherwise HTTP.
       --https-only or AXIS_HTTPS_ONLY=1 forbids falling back to HTTP.
-    Not implemented yet: init, net, time, restart, reset, batch.
+    Not implemented yet: restart, reset, batch.
 
     """
 
@@ -119,6 +119,66 @@ let germanTable: [String: String] = [
     "No devices found": "Keine Geräte gefunden",
     "%@: no user yet – set a password first": "%@: noch kein Benutzer angelegt – bitte zuerst ein Passwort setzen",
     "%@: logged in": "%@: angemeldet",
+    "Invalid host name “%@” (letters, digits and hyphens only)":
+        "Ungültiger Hostname „%@“ (nur Buchstaben, Ziffern und Bindestriche)",
+    "User name and password required": "Benutzername und Passwort erforderlich",
+    "Passwords do not match": "Passwörter stimmen nicht überein",
+    "Please use at least 8 characters": "Bitte mindestens 8 Zeichen verwenden",
+    "User “%@” created on %@": "Benutzer „%@“ auf %@ angelegt",
+    "New address %@ set – the list will be refreshed": "Neue Adresse %@ gesetzt – Liste wird aktualisiert",
+    "Switched to DHCP – the list will be refreshed": "Auf DHCP umgestellt – Liste wird aktualisiert",
+    "Network settings saved": "Netzwerkeinstellungen gespeichert",
+    "Date & time saved": "Datum & Zeit gespeichert",
+    "New password: ": "Neues Passwort: ",
+    "Repeat: ": "Wiederholen: ",
+    "Warning: the device does not offer HTTPS – the password is sent unencrypted.":
+        "Warnung: Gerät bietet kein HTTPS – das Passwort wird unverschlüsselt übertragen.",
+    "User “%@” created.": "Benutzer „%@“ angelegt.",
+    "Nothing to change – use -dhcp, -ip, -hostname or -dns": "Nichts zu ändern – -dhcp, -ip, -hostname oder -dns angeben",
+    "Network settings applied.": "Netzwerkeinstellungen übernommen.",
+    "Date & time set.": "Datum & Zeit gesetzt.",
+
+    // App: configuration dialogs
+    "Password – %@": "Passwort – %@",
+    "This device already has a user. To change the password, use the web interface or reset the device.":
+        "Auf diesem Gerät ist bereits ein Benutzer eingerichtet. Zum Ändern des Passworts bitte die Weboberfläche verwenden oder das Gerät zurücksetzen.",
+    "Close": "Schließen",
+    "Set": "Setzen",
+    "Apply": "Übernehmen",
+    "Creates the first administrator on a device in factory state. From AXIS OS 10 on, a user name other than “root” is possible.":
+        "Legt den ersten Administrator auf einem Gerät im Werkszustand an. Ab AXIS OS 10 ist auch ein anderer Benutzername als „root“ möglich.",
+    "⚠ This device is only reachable via HTTP. The password is sent unencrypted and can be read on the local network.":
+        "⚠ Dieses Gerät ist nur per HTTP erreichbar. Das Passwort wird unverschlüsselt übertragen und kann im lokalen Netz mitgelesen werden.",
+    "Repeat password": "Passwort wiederholen",
+    "Network – %@": "Netzwerk – %@",
+    "Obtain IPv4 via DHCP": "IPv4 per DHCP beziehen",
+    "Subnet mask / prefix": "Subnetzmaske / Präfix",
+    "Default gateway": "Standard-Gateway",
+    "Host name via DHCP": "Hostname per DHCP",
+    "DNS servers via DHCP": "DNS-Server per DHCP",
+    "DNS server 1": "DNS-Server 1",
+    "DNS server 2": "DNS-Server 2",
+    "Older firmware: configuration via param.cgi": "Ältere Firmware: Konfiguration über param.cgi",
+    "Date & Time – %@": "Datum & Zeit – %@",
+    "Time zone": "Zeitzone",
+    "Time zone (IANA, e.g. Europe/Vienna)": "Zeitzone (IANA, z. B. Europe/Vienna)",
+    "Unknown time zone": "Unbekannte Zeitzone",
+    "Time synchronization (NTP)": "Zeitsynchronisierung (NTP)",
+    "NTP settings could not be read: %@": "NTP-Einstellungen konnten nicht gelesen werden: %@",
+    "Synchronize the clock via NTP": "Uhrzeit per NTP synchronisieren",
+    "Obtain NTP servers via DHCP": "NTP-Server per DHCP beziehen",
+    "NTP server 1": "NTP-Server 1",
+    "NTP server 2": "NTP-Server 2",
+    "Manual": "Manuell",
+    "Set the clock from this Mac now": "Uhrzeit jetzt von diesem Mac übernehmen",
+    "Only useful without NTP": "Nur ohne NTP sinnvoll",
+    "Servers in use: %@": "Verwendete Server: %@",
+    "The clock is synchronized.": "Uhrzeit ist synchronisiert.",
+    "The clock is not synchronized yet.": "Uhrzeit ist noch nicht synchronisiert.",
+    "Older firmware: only one NTP server via param.cgi.": "Ältere Firmware: nur ein NTP-Server über param.cgi.",
+    "Set Password …": "Passwort setzen …",
+    "Network …": "Netzwerk …",
+    "Date & Time …": "Datum & Zeit …",
     "Use HTTPS only": "Nur HTTPS verwenden",
     "Never fall back to unencrypted HTTP. Devices without HTTPS show “No HTTPS”.":
         "Nie auf unverschlüsseltes HTTP zurückfallen. Geräte ohne HTTPS zeigen „Kein HTTPS“.",
@@ -154,8 +214,8 @@ let germanTable: [String: String] = [
         "Gerät ist eingerichtet, Passwort noch nicht eingegeben – klicken zum Anmelden",
     "The device only shows firmware and exact model after logging in.":
         "Das Gerät zeigt Firmware und genaues Modell erst nach der Anmeldung.",
-    "No administrator yet – the initial password will be settable in a later version":
-        "Noch kein Administrator – das Erstpasswort lässt sich in einer späteren Version setzen",
+    "No administrator yet – click to set the initial password":
+        "Noch kein Administrator – klicken, um das Erstpasswort zu setzen",
 
     // axisctl
     "Invalid value for -%@: %@": "Ungültiger Wert für -%@: %@",
@@ -199,7 +259,7 @@ let germanTable: [String: String] = [
     Anmeldung: -u BENUTZER (Standard root), Passwort aus $AXIS_PASSWORD oder Abfrage.
     Verbindung: HTTPS, wenn das Gerät es anbietet (Zertifikat wird nicht geprüft), sonst HTTP.
       --https-only bzw. AXIS_HTTPS_ONLY=1 verbietet den Rückfall auf HTTP.
-    Noch nicht umgesetzt: init, net, time, restart, reset, batch.
+    Noch nicht umgesetzt: restart, reset, batch.
 
     """,
     "axisctl: “%@” is not implemented yet": "axisctl: „%@“ ist noch nicht umgesetzt",

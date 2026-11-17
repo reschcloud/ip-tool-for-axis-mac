@@ -37,6 +37,9 @@ public struct NetworkConfig: Sendable, Equatable {
             }
         }
         if !hostnameFromDHCP && hostname.isEmpty { throw .init(tr("Host name missing")) }
+        if !hostnameFromDHCP && !isValidHostname(hostname) {
+            throw .init(tr(format: "Invalid host name “%@” (letters, digits and hyphens only)", hostname))
+        }
         for d in dns where ipv4Value(d) == nil {
             throw .init(tr(format: "Invalid DNS server “%@”", d))
         }
@@ -78,6 +81,25 @@ public struct ConfigError: Error, LocalizedError, Equatable {
     public let message: String
     public init(_ message: String) { self.message = message }
     public var errorDescription: String? { message }
+}
+
+/// Host name per RFC 1123: labels of 1–63 letters, digits and hyphens (not at the start or end),
+/// separated by dots, at most 253 characters.
+public func isValidHostname(_ s: String) -> Bool {
+    guard !s.isEmpty, s.count <= 253 else { return false }
+    return s.split(separator: ".", omittingEmptySubsequences: false).allSatisfy { label in
+        (1...63).contains(label.count) && label.first != "-" && label.last != "-"
+            && label.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+    }
+}
+
+/// Rules for the initial administrator (as on Linux: at least 8 characters).
+public func validateInitialPassword(user: String, password: String, repeated: String) throws(ConfigError) {
+    if user.trimmingCharacters(in: .whitespaces).isEmpty || password.isEmpty {
+        throw .init(tr("User name and password required"))
+    }
+    if password != repeated { throw .init(tr("Passwords do not match")) }
+    if password.count < 8 { throw .init(tr("Please use at least 8 characters")) }
 }
 
 // MARK: - Subnet masks

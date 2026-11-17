@@ -45,6 +45,13 @@ struct DeviceListView: View {
                 if d.online && d.needsSetup != true {
                     Button(tr("Log In …")) { model.requestLogin(d.key) }
                 }
+                if d.online && d.needsSetup == true {
+                    Button(tr("Set Password …")) { model.requestPassword(d.key) }
+                }
+                Button(tr("Network …")) { Task { await model.open(.network, d.key) } }
+                    .disabled(!d.online)
+                Button(tr("Date & Time …")) { Task { await model.open(.dateTime, d.key) } }
+                    .disabled(!d.online)
                 Button(tr("Open in Browser")) { openInBrowser(d) }
                     .disabled(!d.online)
                 Divider()
@@ -77,6 +84,22 @@ struct DeviceListView: View {
         .searchable(text: $search, prompt: tr("Filter by name, IP, serial number …"))
         .toolbar {
             ToolbarItemGroup {
+                let usable = model.selectedDevice?.online == true
+                Button { model.openSelected(.setPassword) } label: {
+                    Label(tr("Set Password …"), systemImage: "person.badge.key")
+                }
+                .help(tr("Set Password …"))
+                .disabled(model.selectedDevice.map { $0.online && $0.needsSetup == true } != true)
+                Button { model.openSelected(.network) } label: {
+                    Label(tr("Network …"), systemImage: "network")
+                }
+                .help(tr("Network …"))
+                .disabled(!usable)
+                Button { model.openSelected(.dateTime) } label: {
+                    Label(tr("Date & Time …"), systemImage: "clock")
+                }
+                .help(tr("Date & Time …"))
+                .disabled(!usable)
                 Button { model.selectedDevice.map(openInBrowser) } label: {
                     Label(tr("Open in Browser"), systemImage: "safari")
                 }
@@ -97,6 +120,15 @@ struct DeviceListView: View {
         }
         .sheet(item: $model.loginRequest) { req in
             LoginSheet(request: req)
+        }
+        .sheet(item: $model.passwordRequest) { req in
+            PasswordSheet(request: req)
+        }
+        .sheet(item: $model.networkRequest) { req in
+            NetworkSheet(request: req)
+        }
+        .sheet(item: $model.timeRequest) { req in
+            TimeSheet(request: req)
         }
     }
 
@@ -226,7 +258,7 @@ struct StatusCell: View {
             tr("The device is set up, password not entered yet – click to log in")
                 + (device.isLocked ? "\n" + tr("The device only shows firmware and exact model after logging in.") : "")
         case .noPassword:
-            tr("No administrator yet – the initial password will be settable in a later version")
+            tr("No administrator yet – click to set the initial password")
         default:
             ""
         }

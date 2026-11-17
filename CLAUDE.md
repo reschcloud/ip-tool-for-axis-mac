@@ -63,7 +63,7 @@ make cli         # axisctl only (builds without Xcode, too)
   URLSession never answers a 401 itself (`performDefaultHandling`); `VapixClient` does.
   URLSession combines several `WWW-Authenticate` headers into one → `AuthChallenge.parse`
   splits them.
-- `AxisCore/DeviceList.swift` – `@MainActor @Observable` model of the main window (no SwiftUI,
+- `AxisCore/DeviceList.swift` (+ `DeviceActions.swift`) – `@MainActor @Observable` model of the main window (no SwiftUI,
   so it is testable): registry, selection (follows re-keying), discovery generation (results
   of an older search are dropped), in-memory credentials, login flow (`requestLogin` →
   `loginRequest` → `submitLogin`, wrong password reopens the dialog with the error, “use for
@@ -112,4 +112,11 @@ make cli         # axisctl only (builds without Xcode, too)
 - Step 6 done: SwiftUI table with live discovery, status, login (incl. “use for all”),
   settings “HTTPS only”. 58 tests green. Clicking “No password set” only shows a notice so
   far (initial password comes with step 7).
-- Next step per SPEC.md §8: 7. Initial password, network, date/time/NTP (CLI + app each).
+- Step 7 done: initial password, network, date & time/NTP in CLI (`init`, `net`, `time`, same
+  flags as Linux; `net` without options is a usage error) and app (`AxisCore/DeviceActions.swift`:
+  `open(action, key)` asks for login first if needed and continues with the action – Linux
+  `withLogin`; dialogs in `AxisIPTool/ConfigSheets.swift`). Host names validated per RFC 1123
+  (Linux only checks “not empty”). “New address → refresh” compares with the previously
+  configured address, not the connection address (NAT/port forwarding; Linux compares with
+  the connection IP). 67 tests green.
+- Next step per SPEC.md §8: 8. Snapshot preview, restart, factory defaults.
