@@ -65,7 +65,12 @@ make cli         # axisctl only (builds without Xcode, too)
   splits them.
 - `Sources/AxisIPTool` – SwiftUI app, packaged by the Makefile with `Resources/Info.plist` and
   the `.lproj` folders as `Axis IP Tool.app` (bundle ID `io.github.reschcloud.AxisIpTool`).
-- `Sources/axisctl` – CLI, subcommands as on Linux.
+- `Sources/axisctl` – CLI, subcommands as on Linux (same flags, single dash). Thin: parsing,
+  formatting and the `info` logic live in `AxisCore/CLISupport.swift` (`Arguments`,
+  `parseDuration`, `parseHostPort`, `formatTable`/`formatFields`, `deviceTable`, `deviceInfo`,
+  `userMessage`) so they are testable. Exit codes: 0 ok, 1 error, 2 usage. Password from
+  `$AXIS_PASSWORD` or `readpassphrase` (TTY only). `info` also accepts `ip:port`.
+  `-AppleLanguages '(en)'` is stripped from the arguments.
 - `Tests/AxisCoreTests` – Swift Testing. `FakeCamera` = local HTTP(S) server on `NWListener`
   (port of Linux `fakeCamera`, plus SHA-256 and hang modes). The HTTPS test uses
   `Fixtures/fake-camera.p12` (self-signed, password “test”, imported in memory only → macOS 15+).
@@ -87,4 +92,10 @@ make cli         # axisctl only (builds without Xcode, too)
 - Nothing has been tried against a real camera yet. On the home network neither SSDP nor
   Bonjour got any response (also not with python/dns-sd) – check SSDP replies vs. the macOS
   firewall next to real devices.
-- Next step per SPEC.md §8: 5. `axisctl list` and `info` – early test with real cameras.
+- Step 5 done: `axisctl list [-t 5s]` and `axisctl info <ip>[:port] [-u root]`, verified
+  against the fake camera (factory state, locked + login, wrong password, HTTPS only,
+  unreachable). Other subcommands print “not implemented yet” (exit 2).
+- **Still open: test `axisctl list`/`info` against the real cameras** (P3225-VE Mk II,
+  Q2101-TE) – incl. whether SSDP replies get through the macOS firewall and whether the CLI
+  needs local network permission for the terminal app.
+- Next step per SPEC.md §8: 6. SwiftUI table with status and login.

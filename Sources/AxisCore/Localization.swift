@@ -32,6 +32,32 @@ public func tr(format english: String, _ args: any CVarArg..., lang: Language = 
     String(format: tr(english, lang), arguments: args)
 }
 
+/// Help text of axisctl (English original; key of its translation).
+public let axisctlUsage = """
+    axisctl – find and set up Axis devices
+
+    Usage: axisctl [--https-only] COMMAND …
+
+    Commands:
+      list     [-t 5s]                                  search for devices on the network
+      info     <ip>[:port] [-u root]                    show model, firmware, network
+      init     <ip> [-u root]                           create the first administrator (factory state)
+      net      <ip> (-dhcp | -ip A/PREFIX [-gw G])
+                    [-hostname H] [-dns A,B]            configure the network
+      time     <ip> [-tz Europe/Vienna] [-sync=true]
+                    [-ntp dhcp|off|SERVER,SERVER]       set time zone/clock/NTP
+      restart  <ip>                                     restart
+      reset    <ip> [-all] [-y]                         factory defaults (-all: including IP settings)
+      batch    [DEVICE …] [-csv PLAN] …                 configure several devices
+      version                                           show the version
+
+    Login: -u USER (default root), password from $AXIS_PASSWORD or prompted.
+    Connection: HTTPS if the device offers it (certificate not verified), otherwise HTTP.
+      --https-only or AXIS_HTTPS_ONLY=1 forbids falling back to HTTP.
+    Not implemented yet: init, net, time, restart, reset, batch.
+
+    """
+
 let germanTable: [String: String] = [
     // Device status
     "Offline": "Offline",
@@ -94,36 +120,49 @@ let germanTable: [String: String] = [
     "Discovery is not implemented yet.": "Die Suche ist noch nicht umgesetzt.",
 
     // axisctl
-    """
-    axisctl – find and set up Axis devices
+    "Invalid value for -%@: %@": "Ungültiger Wert für -%@: %@",
+    "Option -%@ needs a value": "Option -%@ braucht einen Wert",
+    "Unknown option %@": "Unbekannte Option %@",
+    "Specify exactly one IP address": "Genau eine IP-Adresse angeben",
+    "off": "aus",
+    "via DHCP": "per DHCP",
+    "active: %@": "aktiv: %@",
+    "synchronized": "synchronisiert",
+    "HTTP (unencrypted)": "HTTP (unverschlüsselt)",
+    "factory state, no password set yet (axisctl init)": "Werkszustand, noch kein Passwort gesetzt (axisctl init)",
+    "%@/%d (%@), gateway %@": "%@/%d (%@), Gateway %@",
+    "static": "statisch",
+    "Invalid search duration “%@”": "Ungültige Suchdauer „%@“",
+    "No devices found.": "Keine Geräte gefunden.",
+    "Note: %@": "Hinweis: %@",
+    "Error: %@": "Fehler: %@",
+    "Unknown command “%@” (see axisctl help)": "Unbekannter Befehl „%@“ (siehe axisctl help)",
+    "Password for %@@%@: ": "Passwort für %@@%@: ",
+    "No password entered": "Kein Passwort eingegeben",
+    "Device %@ is not reachable (%@)": "Gerät %@ ist nicht erreichbar (%@)",
+    axisctlUsage: """
+    axisctl – Axis-Geräte finden und konfigurieren
 
-    Commands:
-      list      search for devices
-      info      show device information
-      init      create the first administrator
-      net       configure the network
-      time      set time zone, clock, NTP
-      restart   restart a device
-      reset     factory defaults
-      batch     configure several devices
-      version   show the version
-
-    Password from $AXIS_PASSWORD or prompted. Global option: --https-only
-    """: """
-    axisctl – Axis-Geräte finden und grundkonfigurieren
+    Aufruf: axisctl [--https-only] BEFEHL …
 
     Befehle:
-      list      Geräte suchen
-      info      Geräteinformationen anzeigen
-      init      ersten Administrator anlegen
-      net       Netzwerk einstellen
-      time      Zeitzone, Uhrzeit, NTP einstellen
-      restart   Gerät neu starten
-      reset     Werkseinstellungen
-      batch     mehrere Geräte konfigurieren
-      version   Version anzeigen
+      list     [-t 5s]                                  Geräte im Netz suchen
+      info     <ip>[:port] [-u root]                    Modell, Firmware, Netzwerk anzeigen
+      init     <ip> [-u root]                           Ersten Admin anlegen (Werkszustand)
+      net      <ip> (-dhcp | -ip A/PRÄFIX [-gw G])
+                    [-hostname H] [-dns A,B]            Netzwerk konfigurieren
+      time     <ip> [-tz Europe/Vienna] [-sync=true]
+                    [-ntp dhcp|off|SERVER,SERVER]       Zeitzone/Uhrzeit/NTP setzen
+      restart  <ip>                                     Neustart
+      reset    <ip> [-all] [-y]                         Werkseinstellungen (-all: auch IP-Einstellungen)
+      batch    [GERÄT …] [-csv PLAN] …                  Mehrere Geräte konfigurieren
+      version                                           Version anzeigen
 
-    Passwort aus $AXIS_PASSWORD oder per Abfrage. Globale Option: --https-only
+    Anmeldung: -u BENUTZER (Standard root), Passwort aus $AXIS_PASSWORD oder Abfrage.
+    Verbindung: HTTPS, wenn das Gerät es anbietet (Zertifikat wird nicht geprüft), sonst HTTP.
+      --https-only bzw. AXIS_HTTPS_ONLY=1 verbietet den Rückfall auf HTTP.
+    Noch nicht umgesetzt: init, net, time, restart, reset, batch.
+
     """,
     "axisctl: “%@” is not implemented yet": "axisctl: „%@“ ist noch nicht umgesetzt",
 ]
