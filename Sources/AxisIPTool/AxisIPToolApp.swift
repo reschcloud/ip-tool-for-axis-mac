@@ -15,14 +15,14 @@ struct AxisIPToolApp: App {
         }
         .commands {
             CommandGroup(after: .newItem) {
-                Button("Aktualisieren") { model.refresh() }
+                Button(tr("Refresh")) { model.refresh() }
                     .keyboardShortcut("r")
             }
         }
     }
 }
 
-/// Zustand der Geräteliste. Wird in den nächsten Schritten an den DiscoveryService angebunden.
+/// State of the device list. Will be connected to the DiscoveryService in the next steps.
 @MainActor @Observable
 final class DeviceListModel {
     private(set) var registry = DeviceRegistry()
@@ -31,7 +31,7 @@ final class DeviceListModel {
     var devices: [AxisDevice] { registry.all }
 
     func refresh() {
-        // TODO(Schritt 4): Bonjour + SSDP starten
+        // TODO(step 4): start Bonjour + SSDP
     }
 }
 
@@ -44,31 +44,31 @@ struct DeviceListView: View {
         guard !search.isEmpty else { return model.devices }
         return model.devices.filter { d in
             [d.name, d.hostname, d.ip, d.serial, d.model, d.firmware, d.connection,
-             d.status(httpsOnly: model.httpsOnly)]
+             d.status(httpsOnly: model.httpsOnly).label]
                 .contains { $0.localizedCaseInsensitiveContains(search) }
         }
     }
 
     var body: some View {
         Table(filtered, selection: $selection) {
-            TableColumn("Name", value: \.name)
-            TableColumn("Hostname", value: \.hostname)
-            TableColumn("IP-Adresse", value: \.ip)
-            TableColumn("Seriennummer", value: \.serial)
-            TableColumn("Modell", value: \.model)
-            TableColumn("Firmware", value: \.firmware)
-            TableColumn("Verbindung", value: \.connection)
-            TableColumn("Status") { d in Text(d.status(httpsOnly: model.httpsOnly)) }
+            TableColumn(tr("Name"), value: \.name)
+            TableColumn(tr("Host name"), value: \.hostname)
+            TableColumn(tr("IP address"), value: \.ip)
+            TableColumn(tr("Serial number"), value: \.serial)
+            TableColumn(tr("Model"), value: \.model)
+            TableColumn(tr("Firmware"), value: \.firmware)
+            TableColumn(tr("Connection"), value: \.connection)
+            TableColumn(tr("Status")) { d in Text(d.status(httpsOnly: model.httpsOnly).label) }
         }
         .overlay {
             if model.devices.isEmpty {
-                ContentUnavailableView("Keine Geräte gefunden", systemImage: "video.slash",
-                                       description: Text("Die Suche ist noch nicht umgesetzt."))
+                ContentUnavailableView(tr("No devices found"), systemImage: "video.slash",
+                                       description: Text(tr("Discovery is not implemented yet.")))
             }
         }
         .searchable(text: $search)
         .toolbar {
-            Button { model.refresh() } label: { Label("Aktualisieren", systemImage: "arrow.clockwise") }
+            Button { model.refresh() } label: { Label(tr("Refresh"), systemImage: "arrow.clockwise") }
         }
     }
 }

@@ -2,32 +2,32 @@
 
 import Foundation
 
-/// Ein gefundenes Axis-Gerät. Leere Felder bzw. `nil` bedeuten „unbekannt“.
+/// A discovered Axis device. Empty fields or `nil` mean “unknown”.
 public struct AxisDevice: Sendable, Hashable {
-    /// Seriennummer = MAC ohne Trennzeichen, Großbuchstaben
+    /// Serial number = MAC address without separators, upper case
     public var serial = ""
     public var ip = ""
     public var port = 0
     public var name = ""
-    /// aus mDNS (ohne „.local“) oder – wenn `hostnameSet` – vom Gerät gelesen/gesetzt
+    /// From mDNS (without “.local”) or – if `hostnameSet` – read from/written to the device
     public var hostname = ""
-    /// Hostname stammt aus der Gerätekonfiguration (Vorrang vor mDNS)
+    /// Host name comes from the device configuration (takes precedence over mDNS)
     public var hostnameSet = false
     public var model = ""
     public var firmware = ""
     public var needsSetup: Bool?
-    /// Geräteinfos nur mit Anmeldung lesbar
+    /// Device information is only readable after logging in
     public var locked: Bool?
-    /// gültige Zugangsdaten bekannt (bis `authFailed`)
+    /// Valid credentials are known (until `authFailed`)
     public var unlocked = false
-    /// zuletzt verwendete Zugangsdaten wurden abgelehnt (bis `unlocked`)
+    /// The last credentials used were rejected (until `unlocked`)
     public var authFailed = false
-    /// Abfrage von Zustand/Protokoll ist durch (auch wenn erfolglos)
+    /// State/protocol query has finished (even if unsuccessful)
     public var enriched = false
-    /// Gerät spricht HTTPS
+    /// Device speaks HTTPS
     public var https: Bool?
     public var online = false
-    /// "mDNS", "SSDP", "VAPIX", "IP-Scan"
+    /// "mDNS", "SSDP", "VAPIX", "IP scan"
     public var source = ""
 
     public init(serial: String = "", ip: String = "", port: Int = 0, name: String = "",
@@ -42,28 +42,28 @@ public struct AxisDevice: Sendable, Hashable {
         self.https = https; self.online = online; self.source = source
     }
 
-    /// Identifiziert ein Gerät über Suchläufe hinweg.
+    /// Identifies a device across discovery runs.
     public var key: String { serial.isEmpty ? ip : serial }
 
-    /// IP:Port, leer wenn unbekannt.
+    /// IP:port, empty if unknown.
     public var endpoint: String {
         ip.isEmpty ? "" : "\(ip):\(port == 0 ? 80 : port)"
     }
 
-    /// Übernimmt alle bekannten Felder aus `u`.
+    /// Takes over all known fields from `u`.
     public mutating func merge(_ u: AxisDevice) {
         func set(_ dst: inout String, _ v: String) { if !v.isEmpty { dst = v } }
         set(&serial, u.serial)
-        // Eine Link-Local-Adresse verdrängt keine routbare: mDNS meldet oft beide.
+        // A link-local address never replaces a routable one: mDNS often reports both.
         if !u.ip.isEmpty && !(isLinkLocal(u.ip) && !ip.isEmpty && !isLinkLocal(ip)) {
             ip = u.ip
             if u.port != 0 { port = u.port }
         }
-        // Zustandsangaben gelten nur für die Adresse, unter der sie ermittelt wurden.
+        // State only applies to the address it was determined for.
         let sameAddr = u.ip.isEmpty || u.ip == ip
         set(&name, u.name)
-        // mDNS kündigt bei älterer Firmware „axis-<seriennummer>“ an, unabhängig vom
-        // konfigurierten Hostnamen – der aus der Konfiguration hat daher Vorrang.
+        // Older firmware announces “axis-<serial>” via mDNS regardless of the configured
+        // host name – so the configured one takes precedence.
         if !u.hostname.isEmpty && (u.hostnameSet || !hostnameSet) {
             hostname = u.hostname
         }
@@ -72,7 +72,7 @@ public struct AxisDevice: Sendable, Hashable {
         set(&firmware, u.firmware)
         if let ns = u.needsSetup, sameAddr {
             needsSetup = ns
-            if ns { // Werkszustand: keine Benutzer, also auch keine gültige Anmeldung
+            if ns { // factory state: no users, hence no valid login either
                 unlocked = false; authFailed = false
             }
         }
@@ -81,27 +81,27 @@ public struct AxisDevice: Sendable, Hashable {
         enriched = enriched || u.enriched
         if u.unlocked {
             unlocked = true; authFailed = false
-            needsSetup = false // gültige Anmeldung → es gibt einen Benutzer
+            needsSetup = false // valid login → a user exists
         } else if u.authFailed {
             unlocked = false; authFailed = true
         }
         online = u.online
     }
 
-    /// Kurzer, menschenlesbarer Zustand. `httpsOnly` = Einstellung „Nur HTTPS verwenden“.
-    public func status(httpsOnly: Bool = false) -> String {
+    /// Short state. `httpsOnly` = setting “Use HTTPS only”.
+    public func status(httpsOnly: Bool = false) -> DeviceStatus {
         switch true {
-        case !online: "Offline"
-        case httpsOnly && https == false: "Kein HTTPS"
-        case needsSetup == true: "Kein Passwort gesetzt"
-        case authFailed: "Passwort falsch"
-        case isLinkLocal(ip): "Link-Local-Adresse"
-        case unlocked: "Angemeldet"
-        default: "Nicht angemeldet"
+        case !online: .offline
+        case httpsOnly && https == false: .noHTTPS
+        case needsSetup == true: .noPassword
+        case authFailed: .wrongPassword
+        case isLinkLocal(ip): .linkLocal
+        case unlocked: .loggedIn
+        default: .notLoggedIn
         }
     }
 
-    /// „HTTPS“, „HTTP“ oder "" (unbekannt).
+    /// “HTTPS”, “HTTP” or "" (unknown).
     public var connection: String {
         switch https {
         case nil: ""
@@ -110,7 +110,7 @@ public struct AxisDevice: Sendable, Hashable {
         }
     }
 
-    /// Adresse der Weboberfläche.
+    /// Address of the web interface.
     public func webURL(httpsPort: Int = 443) -> URL? {
         if https == true {
             return URL(string: httpsPort == 443 ? "https://\(ip)/" : "https://\(ip):\(httpsPort)/")
@@ -121,28 +121,46 @@ public struct AxisDevice: Sendable, Hashable {
         return URL(string: "http://\(ip)/")
     }
 
-    /// Gerät verlangt eine Anmeldung, die wir noch nicht kennen.
+    /// The device requires a login we do not know yet.
     public var isLocked: Bool { locked == true && !unlocked }
 }
 
-// MARK: - Hilfsfunktionen
+/// Device state as shown in the list.
+public enum DeviceStatus: Sendable, Equatable, CaseIterable {
+    case offline, noHTTPS, noPassword, wrongPassword, linkLocal, loggedIn, notLoggedIn
 
-/// Adresse aus 169.254.0.0/16.
+    /// Localized label.
+    public var label: String {
+        switch self {
+        case .offline: tr("Offline")
+        case .noHTTPS: tr("No HTTPS")
+        case .noPassword: tr("No password set")
+        case .wrongPassword: tr("Wrong password")
+        case .linkLocal: tr("Link-local address")
+        case .loggedIn: tr("Logged in")
+        case .notLoggedIn: tr("Not logged in")
+        }
+    }
+}
+
+// MARK: - Helpers
+
+/// Address from 169.254.0.0/16.
 public func isLinkLocal(_ ip: String) -> Bool { ip.hasPrefix("169.254.") }
 
-/// Sucht eine MAC-Adresse in `s` und gibt sie als 12 Hex-Großbuchstaben zurück.
+/// Finds a MAC address in `s` and returns it as 12 upper-case hex digits.
 public func normMAC(_ s: String) -> String {
     let re = /(?i)([0-9a-f]{2}[:-]?){5}[0-9a-f]{2}/
     guard let m = s.firstMatch(of: re) else { return "" }
     return String(m.output.0).replacing(":", with: "").replacing("-", with: "").uppercased()
 }
 
-/// Prüft, ob die MAC zu einem Axis-Herstellerpräfix gehört.
+/// Checks whether the MAC belongs to an Axis vendor prefix.
 public func isAxisOUI(_ mac: String) -> Bool {
     ["00408C", "ACCC8E", "B8A44F", "E82725"].contains(String(mac.prefix(6)))
 }
 
-/// IPv4-Adresse als Zahl, `nil` wenn ungültig.
+/// IPv4 address as a number, `nil` if invalid.
 public func ipv4Value(_ s: String) -> UInt32? {
     let parts = s.split(separator: ".", omittingEmptySubsequences: false)
     guard parts.count == 4 else { return nil }
@@ -154,7 +172,7 @@ public func ipv4Value(_ s: String) -> UInt32? {
     return v
 }
 
-/// Sortiert IPv4-Adressen numerisch (ungültige Adressen als Text).
+/// Sorts IPv4 addresses numerically (invalid addresses as text).
 public func ipLess(_ a: String, _ b: String) -> Bool {
     if let va = ipv4Value(a), let vb = ipv4Value(b) { return va < vb }
     return a < b

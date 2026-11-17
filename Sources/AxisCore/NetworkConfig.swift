@@ -2,7 +2,7 @@
 
 import Foundation
 
-/// Vereinfachte IPv4-/Hostname-/DNS-Konfiguration eines Geräts.
+/// Simplified IPv4/host name/DNS configuration of a device.
 public struct NetworkConfig: Sendable, Equatable {
     public var dhcp = true
     public var address = ""
@@ -13,7 +13,7 @@ public struct NetworkConfig: Sendable, Equatable {
     public var dnsFromDHCP = false
     public var dns: [String] = []
     public var deviceName = "eth0"
-    /// Gerät kennt nur param.cgi
+    /// Device only knows param.cgi
     public var legacy = false
 
     public init(dhcp: Bool = true, address: String = "", prefix: Int = 24, gateway: String = "",
@@ -25,36 +25,36 @@ public struct NetworkConfig: Sendable, Equatable {
         self.legacy = legacy
     }
 
-    /// Prüft die Eingaben.
+    /// Checks the input.
     public func validate() throws(ConfigError) {
         if !dhcp {
-            guard let a = ipv4Value(address) else { throw .init("ungültige IP-Adresse „\(address)“") }
-            guard (1...32).contains(prefix) else { throw .init("ungültiges Präfix /\(prefix)") }
+            guard let a = ipv4Value(address) else { throw .init(tr(format: "Invalid IP address “%@”", address)) }
+            guard (1...32).contains(prefix) else { throw .init(tr(format: "Invalid prefix /%d", prefix)) }
             if !gateway.isEmpty {
-                guard let g = ipv4Value(gateway) else { throw .init("ungültiges Gateway „\(gateway)“") }
+                guard let g = ipv4Value(gateway) else { throw .init(tr(format: "Invalid gateway “%@”", gateway)) }
                 let mask = prefixMask(prefix)
-                if a & mask != g & mask { throw .init("Gateway liegt nicht im Subnetz") }
+                if a & mask != g & mask { throw .init(tr("The gateway is not in the subnet")) }
             }
         }
-        if !hostnameFromDHCP && hostname.isEmpty { throw .init("Hostname fehlt") }
+        if !hostnameFromDHCP && hostname.isEmpty { throw .init(tr("Host name missing")) }
         for d in dns where ipv4Value(d) == nil {
-            throw .init("ungültiger DNS-Server „\(d)“")
+            throw .init(tr(format: "Invalid DNS server “%@”", d))
         }
     }
 }
 
-/// NTP-Client-Einstellungen.
+/// NTP client settings.
 public struct NTPConfig: Sendable, Equatable {
     public var enabled = false
-    /// Server per DHCP beziehen
+    /// Obtain servers via DHCP
     public var fromDHCP = false
-    /// statische Server
+    /// Static servers
     public var servers: [String] = []
-    /// aktuell verwendete Server (nur lesen)
+    /// Servers currently in use (read only)
     public var active: [String] = []
-    /// `nil` = unbekannt
+    /// `nil` = unknown
     public var synced: Bool?
-    /// Gerät kennt nur param.cgi
+    /// Device only knows param.cgi
     public var legacy = false
 
     public init(enabled: Bool = false, fromDHCP: Bool = false, servers: [String] = [],
@@ -65,40 +65,40 @@ public struct NTPConfig: Sendable, Equatable {
 
     public func validate() throws(ConfigError) {
         for s in servers where s.isEmpty || s.contains(where: { " ,;/".contains($0) }) {
-            throw .init("ungültiger NTP-Server „\(s)“")
+            throw .init(tr(format: "Invalid NTP server “%@”", s))
         }
         if enabled && !fromDHCP && servers.isEmpty {
-            throw .init("mindestens einen NTP-Server angeben oder „per DHCP“ wählen")
+            throw .init(tr("Specify at least one NTP server or choose “via DHCP”"))
         }
     }
 }
 
-/// Ungültige Eingabe in einer Konfiguration.
+/// Invalid input in a configuration.
 public struct ConfigError: Error, LocalizedError, Equatable {
     public let message: String
     public init(_ message: String) { self.message = message }
     public var errorDescription: String? { message }
 }
 
-// MARK: - Subnetzmasken
+// MARK: - Subnet masks
 
 private func prefixMask(_ p: Int) -> UInt32 {
     p <= 0 ? 0 : UInt32.max << UInt32(32 - min(p, 32))
 }
 
-/// Akzeptiert „24“, „/24“ oder „255.255.255.0“.
+/// Accepts “24”, “/24” or “255.255.255.0”.
 public func parsePrefix(_ s: String) throws(ConfigError) -> Int {
     var t = s.trimmingCharacters(in: .whitespaces)
     if t.hasPrefix("/") { t.removeFirst() }
     if let n = Int(t), (0...32).contains(n) { return n }
-    guard let m = ipv4Value(t) else { throw .init("ungültige Subnetzmaske „\(s)“") }
+    guard let m = ipv4Value(t) else { throw .init(tr(format: "Invalid subnet mask “%@”", s)) }
     let ones = (~m).leadingZeroBitCount
-    // Maske muss aus zusammenhängenden Einsen bestehen
-    guard prefixMask(ones) == m else { throw .init("ungültige Subnetzmaske „\(s)“") }
+    // The mask must consist of contiguous ones
+    guard prefixMask(ones) == m else { throw .init(tr(format: "Invalid subnet mask “%@”", s)) }
     return ones
 }
 
-/// Wandelt 24 in „255.255.255.0“.
+/// Turns 24 into “255.255.255.0”.
 public func prefixToMask(_ p: Int) -> String {
     let m = prefixMask(p)
     return [24, 16, 8, 0].map { String((m >> UInt32($0)) & 0xFF) }.joined(separator: ".")

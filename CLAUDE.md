@@ -1,70 +1,76 @@
-# CLAUDE.md – Axis IP Tool für macOS
+# CLAUDE.md – Axis IP Tool for macOS
 
-Native macOS-App (SwiftUI) + CLI `axisctl` zum Finden und Grundkonfigurieren von Axis-Kameras
-(Vorbild: AXIS IP Utility). Vollständige Spezifikation: **SPEC.md** (Quelle: Claude-Doc
-„Axis IP Tool für macOS – Spezifikation“, https://claude.ai/artifact/SiKoo61kDBVppNYVKg91FD).
-Sprache für UI-Texte, Kommentare und Commit-Messages: **Deutsch**.
-Das Repo wird öffentlich: **keine absoluten oder persönlichen Pfade, Benutzer- oder Servernamen
-in versionierte Dateien.** Lokales gehört in `CLAUDE.local.md` (per `.gitignore` ausgeschlossen).
+Native macOS app (SwiftUI) + CLI `axisctl` to find Axis cameras and do their basic setup
+(modelled on AXIS IP Utility). Full specification: **SPEC.md**.
 
-## Referenz: Linux-Variante
+- **Language: English** for everything – UI texts, error messages, CLI output, code comments,
+  tests, commit messages, docs. German exists only as a UI translation (`tr()`, see below).
+- The repo will be public: **no absolute or personal paths, user or server names in tracked
+  files.** Local things belong in `CLAUDE.local.md` (excluded via `.gitignore`). A local
+  pre-commit hook (`.git/hooks/pre-commit`, not tracked) blocks such additions.
 
-`axis_ip_tool_linux` (Go, GTK) ist funktional das Vorbild. Lokaler Pfad steht in
-`CLAUDE.local.md` (nicht im Repo; nur lesen), sonst github.com/reschcloud/axis-ip-tool-linux. Keine gemeinsame Codebasis, aber
-gleiches Verhalten. Bei Unklarheiten zuerst dort nachsehen: `CLAUDE.md` (Fallstricke!),
-`internal/axis/*.go` (VAPIX, Suche, Registry, Mehrfachkonfiguration) und die Go-Tests als
-Vorlage für Swift-Tests.
+## Reference: Linux version
 
-## Befehle
+`axis_ip_tool_linux` (Go, GTK) is the functional model. Its local path is in `CLAUDE.local.md`
+(read only), otherwise github.com/reschcloud/axis-ip-tool-linux. No shared code base, but the
+same behaviour. When in doubt, look there first: `CLAUDE.md` (pitfalls!), `internal/axis/*.go`
+(VAPIX, discovery, registry, batch configuration) and the Go tests as templates for Swift tests.
+Its code, comments and UI are German – translate when porting.
+
+## Commands
 
 ```sh
-make             # App + CLI (Universal) -> build/
+make             # app + CLI (universal) -> build/
 make test        # swift test
-make run         # App bauen und starten
-make cli         # nur axisctl (baut auch ohne Xcode)
+make run         # build and launch the app
+make cli         # axisctl only (builds without Xcode, too)
 ./build/axisctl version
+./build/axisctl help -AppleLanguages '(en)'   # force a language (also works for the app)
 ```
 
-- **Xcode ist nötig** für App und Tests: Die Command Line Tools (Swift 6.4, SDK 27) enthalten die
-  Makro-Plugins für SwiftUI (`@State`) und Swift Testing (`@Test`) nicht bzw. binden sie nicht ein.
-  Nach der Installation: `sudo xcode-select -s /Applications/Xcode.app`. `axisctl` baut auch mit
-  den Command Line Tools. Es gibt bewusst kein `.xcodeproj` – Xcode öffnet `Package.swift` direkt.
-- **Build-Ordner liegt außerhalb des Repos** (`~/Library/Caches/axis_ip_tool_macos/build`, im
-  Makefile `SCRATCH`). Das Repo lag früher in Nextcloud; dessen File Provider setzt erweiterte
-  Attribute, an denen `codesign` scheitert („resource fork, Finder information, or similar
-  detritus not allowed“). Inzwischen liegt es ungesynct unter `~/Documents`, die Regel bleibt
-  trotzdem: direkte Aufrufe immer mit `--scratch-path`, kein nacktes `swift build`.
+- **Xcode is required** for the app and the tests: the Command Line Tools (Swift 6.4, SDK 27) do
+  not contain or load the macro plugins for SwiftUI (`@State`) and Swift Testing (`@Test`).
+  After installing: `sudo xcode-select -s /Applications/Xcode.app`. `axisctl` also builds with
+  the Command Line Tools. There is deliberately no `.xcodeproj` – Xcode opens `Package.swift`.
+- **The build folder lives outside the repo** (`~/Library/Caches/axis_ip_tool_macos/build`,
+  `SCRATCH` in the Makefile). Sync services such as Nextcloud set extended attributes that make
+  `codesign` fail (“resource fork, Finder information, or similar detritus not allowed”).
+  Always pass `--scratch-path` to direct calls, never a bare `swift build`.
 
-## Architektur
+## Architecture
 
-- `Sources/AxisCore` – alles Geräte-Spezifische, ohne UI. Bisher: `AxisDevice` (Modell, Merge,
-  Status), `DeviceRegistry` (Zusammenführen; Schlüssel = Seriennummer, sonst IP), `Version`,
-  `VapixClient` (actor; alle VAPIX-Aufrufe wie Linux `vapix.go` inkl. param.cgi-Rückfällen,
-  `VapixError.isAuth` = „neu anmelden“), `DigestAuth` (MD5/SHA-256, CryptoKit),
-  `NetworkConfig`/`NTPConfig` (+ `validate()`, Masken-Helfer).
-- HTTPS: `HTTPSProbe` prüft per TLS-Handshake (NWConnection, 2 min gecacht), sonst HTTP.
-  Gemeinsame `URLSession` ohne Proxy/Cookies/Credential-Storage akzeptiert jedes Zertifikat.
-  401 beantwortet nie URLSession selbst (`performDefaultHandling`), sondern `VapixClient`.
-  URLSession fasst mehrere `WWW-Authenticate`-Header zu einem zusammen → `AuthChallenge.parse`
-  zerlegt das.
-- `Sources/AxisIPTool` – SwiftUI-App, wird vom Makefile mit `Resources/Info.plist` zum Bundle
-  `Axis IP Tool.app` gepackt (Bundle-ID `io.github.reschcloud.AxisIpTool`).
-- `Sources/axisctl` – CLI, Unterbefehle wie Linux.
-- `Tests/AxisCoreTests` – Swift Testing. `FakeCamera` = lokaler HTTP(S)-Server auf `NWListener`
-  (Port von Linux `fakeCamera`, zusätzlich SHA-256-Modus). HTTPS-Test nutzt
-  `Fixtures/fake-camera.p12` (selbst signiert, Passwort „test“, nur im Speicher importiert →
-  macOS 15+). In Tests `httpsPort: 1` übergeben (geschlossen → HTTP), Tests laufen parallel.
+- `Sources/AxisCore` – everything device-specific, no UI. So far: `AxisDevice` (model, merge,
+  `status()` → `DeviceStatus` enum with localized `label`), `DeviceRegistry` (merging; key =
+  serial number, otherwise IP), `Version`, `VapixClient` (actor; all VAPIX calls as in Linux
+  `vapix.go` incl. param.cgi fallbacks, `VapixError.isAuth` = “log in again”), `DigestAuth`
+  (MD5/SHA-256, CryptoKit), `NetworkConfig`/`NTPConfig` (+ `validate()`, mask helpers),
+  `Enrichment` + `EnrichThrottle`, `Localization`.
+- **Localization:** UI text is English in the code and goes through `tr("…")` /
+  `tr(format: "… %@", x)`; German lives in `germanTable` in `Localization.swift`. The table is in
+  code, not in a resource bundle, because `axisctl` is a single binary without a bundle. Language
+  = first match in `Locale.preferredLanguages` (honours the per-app language setting). Every new
+  user-facing string needs a German entry; a test checks that placeholders match.
+  System dialogs (local network access) use `Resources/{en,de}.lproj/InfoPlist.strings`.
+- HTTPS: `HTTPSProbe` checks via TLS handshake (NWConnection, cached 2 min), otherwise HTTP.
+  A shared `URLSession` without proxy/cookies/credential storage accepts any certificate.
+  URLSession never answers a 401 itself (`performDefaultHandling`); `VapixClient` does.
+  URLSession combines several `WWW-Authenticate` headers into one → `AuthChallenge.parse`
+  splits them.
+- `Sources/AxisIPTool` – SwiftUI app, packaged by the Makefile with `Resources/Info.plist` and
+  the `.lproj` folders as `Axis IP Tool.app` (bundle ID `io.github.reschcloud.AxisIpTool`).
+- `Sources/axisctl` – CLI, subcommands as on Linux.
+- `Tests/AxisCoreTests` – Swift Testing. `FakeCamera` = local HTTP(S) server on `NWListener`
+  (port of Linux `fakeCamera`, plus SHA-256 and hang modes). The HTTPS test uses
+  `Fixtures/fake-camera.p12` (self-signed, password “test”, imported in memory only → macOS 15+).
+  Pass `httpsPort: 1` in tests (closed → HTTP); tests run in parallel. Compare statuses as
+  `DeviceStatus` cases, never as text.
 
-## Stand
+## Status
 
-- Schritt 1 der Reihenfolge aus SPEC.md §8 erledigt: Package-Gerüst, Makefile, Info.plist,
-  `AxisDevice` + `DeviceRegistry` (portiert inkl. Tests aus `registry_test.go`), App zeigt leere
-  Tabelle, `axisctl version`.
-- Mit Xcode 27.2: `make test` (8 Tests grün), `make` (App + CLI, Universal arm64/x86_64,
-  ad hoc signiert) und `make run` laufen.
-- Schritt 2 erledigt: `VapixClient` mit Digest + Fake-Kamera-Tests (alle Go-Tests aus
-  `vapix_test.go` portiert, dazu RFC-7616-Testvektoren und HTTPS); 24 Tests grün.
-  Noch nicht an einer echten Kamera geprüft.
-- Schritt 3 erledigt: `Enrichment.enrich` (wie Linux `enrich`, 6 s Zeitgrenze, liefert auch
-  dann ein Teilergebnis; `nil` nur bei abgebrochener Suche) + `EnrichThrottle` (30 s je IP:Port).
-- Nächster Schritt laut SPEC.md §8: 4. Bonjour, dann SSDP (`DiscoveryService`).
+- Steps 1–3 of SPEC.md §8 done: package skeleton, Makefile, models + registry; `VapixClient`
+  with digest + fake camera tests (all Go tests from `vapix_test.go`, RFC 7616 vectors, HTTPS);
+  enrichment (6 s limit, partial result on timeout, `nil` only if discovery was cancelled) and
+  throttling (30 s per IP:port). Switched to English with German translation. 36 tests green.
+- Nothing has been tried against a real camera yet.
+- Next step per SPEC.md §8: 4. Bonjour, then SSDP (`DiscoveryService`); reference: Linux
+  `discovery.go`.

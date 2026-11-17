@@ -5,7 +5,7 @@ import PackageDescription
 
 let package = Package(
     name: "AxisIPTool",
-    defaultLocalization: "de",
+    defaultLocalization: "en",
     platforms: [.macOS(.v14)],
     products: [
         .library(name: "AxisCore", targets: ["AxisCore"]),
@@ -13,13 +13,13 @@ let package = Package(
         .executable(name: "axisctl", targets: ["axisctl"]),
     ],
     targets: [
-        // Geräte-Logik ohne UI: Suche, VAPIX, Registry, Mehrfachkonfiguration
+        // Device logic without UI: discovery, VAPIX, registry, batch configuration
         .target(name: "AxisCore"),
-        // SwiftUI-App; das Makefile packt sie zu „Axis IP Tool.app“
+        // SwiftUI app; the Makefile packages it as “Axis IP Tool.app”
         .executableTarget(name: "AxisIPTool", dependencies: ["AxisCore"]),
-        // Kommandozeile
+        // Command line
         .executableTarget(name: "axisctl", dependencies: ["AxisCore"]),
-        // Fixtures/fake-camera.p12: selbst signiertes Testzertifikat (Passwort „test“)
+        // Fixtures/fake-camera.p12: self-signed test certificate (password “test”)
         .testTarget(name: "AxisCoreTests", dependencies: ["AxisCore"], resources: [.copy("Fixtures")]),
     ]
 )

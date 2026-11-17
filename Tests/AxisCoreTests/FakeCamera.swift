@@ -1,31 +1,31 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Portiert aus axis_ip_tool_linux/internal/axis/vapix_test.go (fakeCamera)
+// Ported from axis_ip_tool_linux/internal/axis/vapix_test.go (fakeCamera)
 
 import CryptoKit
 import Foundation
 import Network
 
-/// Simuliert die benötigten VAPIX-Endpunkte inkl. Digest-Auth als lokaler HTTP-Server.
+/// Simulates the required VAPIX endpoints incl. digest auth as a local HTTP server.
 final class FakeCamera: @unchecked Sendable {
     private let lock = NSLock()
     private var listener: NWListener?
     private(set) var port = 0
 
-    // Zustand – nur unter `lock` ändern (Tests über `with { … }`)
+    // State – only change under `lock` (tests use `with { … }`)
     var users: [String: String] = [:]
     var calls: [String] = []
     var jsonBodies: [[String: Any]] = []
-    /// basicdeviceinfo nur mit Anmeldung (AXIS OS 12 nach Einrichtung)
+    /// basicdeviceinfo only with login (AXIS OS 12 after setup)
     var locked = false
-    /// alte Firmware: kein systemready.cgi, pwdgrp.cgi im Werkszustand offen
+    /// old firmware: no systemready.cgi, pwdgrp.cgi open in factory state
     var legacy = false
     var hostname = "cam1"
-    /// wie manche AXIS OS 9: setHostnameConfiguration ohne Wirkung
+    /// like some AXIS OS 9: setHostnameConfiguration has no effect
     var ignoreJSONHostname = false
     var ntp: [String: Any] = [:]
-    /// Digest mit SHA-256 statt MD5 anbieten
+    /// offer digest with SHA-256 instead of MD5
     var sha256 = false
-    /// Verbindungen annehmen, aber nie antworten (Zeitüberschreitung testen)
+    /// accept connections but never answer (to test timeouts)
     var hang = false
     private var hanging: [NWConnection] = []
 
@@ -37,7 +37,7 @@ final class FakeCamera: @unchecked Sendable {
         return body(self)
     }
 
-    /// `tls`: HTTPS mit selbst signiertem Zertifikat, wie bei den Kameras.
+    /// `tls`: HTTPS with a self-signed certificate, like the cameras.
     static func start(tls: Bool = false) async throws -> FakeCamera {
         let cam = FakeCamera()
         let params: NWParameters
@@ -77,7 +77,7 @@ final class FakeCamera: @unchecked Sendable {
 
     struct NoIdentity: Error {}
 
-    /// Testzertifikat aus Fixtures/fake-camera.p12, nur im Speicher (nicht im Schlüsselbund).
+    /// Test certificate from Fixtures/fake-camera.p12, in memory only (not in the keychain).
     @available(macOS 15, *)
     private static func testIdentity() throws -> sec_identity_t {
         guard let url = Bundle.module.url(forResource: "fake-camera", withExtension: "p12", subdirectory: "Fixtures")
@@ -122,7 +122,7 @@ final class FakeCamera: @unchecked Sendable {
         }
     }
 
-    /// Vollständige Anfrage oder `nil`, wenn noch Daten fehlen.
+    /// Complete request, or `nil` if data is still missing.
     private static func parse(_ buf: Data) -> Request? {
         guard let end = buf.range(of: Data("\r\n\r\n".utf8)) else { return nil }
         let head = String(decoding: buf[..<end.lowerBound], as: UTF8.self)
@@ -181,7 +181,7 @@ final class FakeCamera: @unchecked Sendable {
         return p["response"] == want && p["nonce"] == Self.nonce
     }
 
-    // MARK: Endpunkte
+    // MARK: Endpoints
 
     private func text(_ s: String) -> (Int, [(String, String)], Data) { (200, [], Data(s.utf8)) }
 
@@ -191,8 +191,8 @@ final class FakeCamera: @unchecked Sendable {
             let needs = users.isEmpty ? "yes" : "no"
             return text(#"{"apiVersion":"1.4","method":"systemready","data":{"systemready":"yes","needsetup":"\#(needs)"}}"#)
         }
-        // AXIS OS 11: pwdgrp.cgi?action=get verlangt auch im Werkszustand eine Anmeldung,
-        // Anlegen per POST geht ohne.
+        // AXIS OS 11: pwdgrp.cgi?action=get requires a login even in factory state,
+        // creating a user via POST works without.
         let pwdgrpOpen = r.path == "/axis-cgi/pwdgrp.cgi" && users.isEmpty && (legacy || r.method == "POST")
         let open = (r.path == "/axis-cgi/basicdeviceinfo.cgi" && !locked) || pwdgrpOpen
         if !open && !authorized(r) {
@@ -268,7 +268,7 @@ final class FakeCamera: @unchecked Sendable {
     }
 }
 
-/// Liefert genau einmal `true`.
+/// Returns `true` exactly once.
 final class OneShot: @unchecked Sendable {
     private let lock = NSLock()
     private var fired = false

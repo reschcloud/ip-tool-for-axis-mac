@@ -1,38 +1,47 @@
-# Axis IP Tool für macOS
+# Axis IP Tool for macOS
 
-Native macOS-App und Kommandozeilenwerkzeug zum Finden und Grundkonfigurieren von
-Axis-Netzwerkkameras – angelehnt an die **AXIS IP Utility**, Gegenstück zur
-[Linux-Variante](https://github.com/reschcloud/axis-ip-tool-linux).
-Kein offizielles Produkt der Axis Communications AB.
+Native macOS app and command line tool to find Axis network cameras and do their basic
+setup – modelled on **AXIS IP Utility**, counterpart to the
+[Linux version](https://github.com/reschcloud/axis-ip-tool-linux).
+Not an official product of Axis Communications AB.
 
-> **Status:** in Entwicklung. Siehe [SPEC.md](SPEC.md) für den geplanten Funktionsumfang.
+> **Status:** in development. See [SPEC.md](SPEC.md) for the planned features.
 
-## Bauen
+Languages: English, German (follows the system language or the per-app language setting).
 
-Voraussetzungen: macOS 14 oder neuer, Xcode (für die App; `axisctl` baut auch mit den
-Command Line Tools).
+## Security note
+
+The cameras use self-signed certificates. Axis IP Tool prefers HTTPS but accepts these
+certificates without verification and does not pin them: the connection is encrypted, but not
+protected against an active attacker on the network.
+
+## Building
+
+Requirements: macOS 14 or later, Xcode (for the app; `axisctl` also builds with the Command Line
+Tools).
 
 ```sh
-make            # App + CLI nach build/
+make            # app + CLI to build/
 make test
 make run
 sudo make install
 ```
 
-## Aufbau
+## Layout
 
 ```
-Sources/AxisCore     Suche, VAPIX-Client, Datenmodell (ohne UI)
-Sources/AxisIPTool   SwiftUI-App
+Sources/AxisCore     discovery, VAPIX client, data model, localization (no UI)
+Sources/AxisIPTool   SwiftUI app
 Sources/axisctl      CLI
-Tests/AxisCoreTests  Tests (Swift Testing)
-Resources/           Info.plist
+Tests/AxisCoreTests  tests (Swift Testing)
+Resources/           Info.plist, localized system dialog texts
 ```
 
-## Lizenz
+## License
 
 Copyright © 2026 Michael Resch
 
-Dieses Programm ist freie Software: Sie können es unter den Bedingungen der
-[GNU General Public License](LICENSE), Version 3 oder (nach Ihrer Wahl) jeder späteren Version,
-weitergeben und/oder verändern. Es wird ohne jede Gewährleistung bereitgestellt.
+This program is free software: you can redistribute it and/or modify it under the terms of the
+[GNU General Public License](LICENSE) as published by the Free Software Foundation, either
+version 3 of the License, or (at your option) any later version. It is distributed without any
+warranty.

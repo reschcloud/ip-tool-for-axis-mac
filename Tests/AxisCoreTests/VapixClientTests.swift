@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Portiert aus axis_ip_tool_linux/internal/axis/vapix_test.go
+// Ported from axis_ip_tool_linux/internal/axis/vapix_test.go
 
 import Foundation
 import Testing
 @testable import AxisCore
 
-/// Port 1 ist auf localhost geschlossen → HTTPS-Erkennung schlägt fehl, Rückfall auf HTTP.
+/// Port 1 is closed on localhost → HTTPS detection fails, fallback to HTTP.
 private let noHTTPS = 1
 
 private func client(_ cam: FakeCamera, _ user: String = "", _ password: String = "",
@@ -15,7 +15,7 @@ private func client(_ cam: FakeCamera, _ user: String = "", _ password: String =
 }
 
 @Suite struct VapixClientTests {
-    @Test func ablauf() async throws {
+    @Test func workflow() async throws {
         let cam = try await FakeCamera.start()
         defer { cam.stop() }
 
@@ -48,7 +48,7 @@ private func client(_ cam: FakeCamera, _ user: String = "", _ password: String =
         #expect(await !c.isSecure())
     }
 
-    @Test func gesperrteInfosNTPVorschau() async throws {
+    @Test func lockedInfoNTPSnapshot() async throws {
         let cam = try await FakeCamera.start()
         defer { cam.stop() }
         cam.with { $0.users["root"] = "geheim123"; $0.locked = true }
@@ -71,7 +71,7 @@ private func client(_ cam: FakeCamera, _ user: String = "", _ password: String =
         await #expect(throws: VapixError.auth) { try await client(cam, "root", "falsch").snapshot(width: 640) }
     }
 
-    /// Digest mit SHA-256 (neuere AXIS OS bieten es an).
+    /// Digest with SHA-256 (offered by newer AXIS OS).
     @Test func digestSHA256() async throws {
         let cam = try await FakeCamera.start()
         defer { cam.stop() }
@@ -80,8 +80,8 @@ private func client(_ cam: FakeCamera, _ user: String = "", _ password: String =
         await #expect(throws: VapixError.auth) { try await client(cam, "root", "falsch").checkLogin() }
     }
 
-    /// Nach der ersten Aufforderung wird die Anmeldung gleich mitgeschickt (nc zählt hoch).
-    @Test func challengeWirdWiederverwendet() async throws {
+    /// After the first challenge the login is sent right away (nc counts up).
+    @Test func challengeIsReused() async throws {
         let cam = try await FakeCamera.start()
         defer { cam.stop() }
         cam.with { $0.users["root"] = "geheim123" }
@@ -92,29 +92,29 @@ private func client(_ cam: FakeCamera, _ user: String = "", _ password: String =
         #expect(cam.with { $0.calls.count } - before == 1)
     }
 
-    /// HTTPS wird bevorzugt; der HTTP-Port zeigt ins Leere, es darf nur HTTPS verwendet werden.
-    @available(macOS 15, *) // Testzertifikat nur im Speicher importierbar ab macOS 15
-    @Test func httpsBevorzugt() async throws {
+    /// HTTPS is preferred; the HTTP port leads nowhere, so only HTTPS may be used.
+    @available(macOS 15, *) // in-memory import of the test certificate needs macOS 15
+    @Test func httpsPreferred() async throws {
         let cam = try await FakeCamera.start(tls: true)
         defer { cam.stop() }
         cam.with { $0.users["root"] = "geheim123" }
         let c = VapixClient(host: "127.0.0.1", port: noHTTPS, user: "root", password: "geheim123",
                             httpsPort: cam.port)
         #expect(try await c.basicInfo().firmware == "11.11.73")
-        try await c.checkLogin() // Digest auch über HTTPS
+        try await c.checkLogin() // digest over HTTPS as well
         #expect(await c.isSecure())
         #expect(AxisDevice(ip: "127.0.0.1", https: true).webURL()?.scheme == "https")
     }
 
-    @Test func nurHTTPS() async throws {
+    @Test func httpsOnly() async throws {
         let cam = try await FakeCamera.start()
         defer { cam.stop() }
-        _ = try await client(cam).basicInfo() // Rückfall auf HTTP
+        _ = try await client(cam).basicInfo() // fallback to HTTP
         await #expect(throws: VapixError.noHTTPS) { try await client(cam, httpsOnly: true).basicInfo() }
     }
 
-    /// Werkszustand bei AXIS OS 11 (systemready) und alter Firmware (pwdgrp-Heuristik).
-    @Test(arguments: [false, true]) func werkszustand(legacy: Bool) async throws {
+    /// Factory state on AXIS OS 11 (systemready) and old firmware (pwdgrp heuristic).
+    @Test(arguments: [false, true]) func factoryState(legacy: Bool) async throws {
         let cam = try await FakeCamera.start()
         defer { cam.stop() }
         cam.with { $0.legacy = legacy }
@@ -128,7 +128,7 @@ private func client(_ cam: FakeCamera, _ user: String = "", _ password: String =
         try await client(cam, "admin", "geheim123").checkLogin()
     }
 
-    @Test func werksreset() async throws {
+    @Test func factoryReset() async throws {
         let cam = try await FakeCamera.start()
         defer { cam.stop() }
         let anon = client(cam)
@@ -140,21 +140,21 @@ private func client(_ cam: FakeCamera, _ user: String = "", _ password: String =
         #expect(try await anon.needsInitialUser())
     }
 
-    /// AXIS OS 9: Hostname über network_settings.cgi ohne Wirkung → Rückfall auf param.cgi.
-    @Test func hostnameRueckfall() async throws {
+    /// AXIS OS 9: host name via network_settings.cgi has no effect → fallback to param.cgi.
+    @Test func hostnameFallback() async throws {
         let cam = try await FakeCamera.start()
         defer { cam.stop() }
         cam.with { $0.users["root"] = "geheim123"; $0.ignoreJSONHostname = true }
         let c = client(cam, "root", "geheim123")
         var cfg = try await c.network()
-        cfg.hostname = "kamera-09"
+        cfg.hostname = "camera-09"
         try await c.setNetwork(cfg)
-        #expect(cam.with { $0.hostname } == "kamera-09")
+        #expect(cam.with { $0.hostname } == "camera-09")
     }
 }
 
-@Suite struct NetzwerkKonfigurationTests {
-    @Test func pruefen() {
+@Suite struct NetworkConfigTests {
+    @Test func validation() {
         let bad = [
             NetworkConfig(dhcp: false, address: "10.0.0.300", prefix: 24, hostnameFromDHCP: true),
             NetworkConfig(dhcp: false, address: "10.0.0.5", prefix: 24, gateway: "10.0.1.1", hostnameFromDHCP: true),
@@ -167,7 +167,7 @@ private func client(_ cam: FakeCamera, _ user: String = "", _ password: String =
         #expect(throws: Never.self) { try ok.validate() }
     }
 
-    @Test func masken() throws {
+    @Test func masks() throws {
         for (input, want) in ["24": 24, "/16": 16, "255.255.255.0": 24, "255.255.0.0": 16, "255.255.255.255": 32] {
             #expect(try parsePrefix(input) == want, "\(input)")
         }
@@ -177,7 +177,7 @@ private func client(_ cam: FakeCamera, _ user: String = "", _ password: String =
         #expect(prefixToMask(0) == "0.0.0.0")
     }
 
-    @Test func paramListe() {
+    @Test func paramList() {
         let p = parseParamList("root.Brand.Brand=AXIS\nroot.Network.HostName=cam=1\n\n")
         #expect(p == ["Brand.Brand": "AXIS", "Network.HostName": "cam=1"])
         #expect(formEncode([("pwd", "a b+c&d"), ("x", "ä")]) == "pwd=a%20b%2Bc%26d&x=%C3%A4")

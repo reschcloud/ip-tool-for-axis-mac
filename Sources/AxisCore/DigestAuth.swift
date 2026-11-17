@@ -3,21 +3,21 @@
 import CryptoKit
 import Foundation
 
-// HTTP-Digest-Authentifizierung (RFC 7616), wie sie Axis-Geräte verwenden. Eigene
-// Implementierung, weil URLSession Digest mit SHA-256 nicht zuverlässig beherrscht.
-// Vorlage: axis_ip_tool_linux/internal/axis/digest.go
+// HTTP digest authentication (RFC 7616) as used by Axis devices. Own implementation
+// because URLSession does not reliably support digest with SHA-256.
+// Reference: axis_ip_tool_linux/internal/axis/digest.go
 
-/// Eine Anmelde-Aufforderung aus `WWW-Authenticate`.
+/// An authentication challenge from `WWW-Authenticate`.
 struct AuthChallenge: Sendable, Equatable {
-    /// "digest" oder "basic" (klein geschrieben)
+    /// "digest" or "basic" (lower case)
     var scheme: String
     var realm = ""
     var nonce = ""
     var opaque = ""
-    /// groß geschrieben, z. B. "MD5", "SHA-256", "SHA-256-SESS"; leer = MD5
+    /// Upper case, e.g. "MD5", "SHA-256", "SHA-256-SESS"; empty = MD5
     var algorithm = ""
     var qop = ""
-    /// Zähler für `nc`, steigt mit jeder Anfrage auf dieselbe Nonce
+    /// Counter for `nc`, increases with every request using the same nonce
     var nc = 0
 
     init(scheme: String) { self.scheme = scheme }
@@ -25,9 +25,9 @@ struct AuthChallenge: Sendable, Equatable {
     var isBasic: Bool { scheme == "basic" }
     private var isSHA256: Bool { algorithm.hasPrefix("SHA-256") }
 
-    /// Wählt aus allen Aufforderungen die beste: Digest vor Basic, SHA-256 vor MD5.
-    /// `headers` sind die Werte aller `WWW-Authenticate`-Header; URLSession fasst mehrere
-    /// zu einem zusammen („Basic realm="x", Digest realm="x", …“) – auch das wird zerlegt.
+    /// Picks the best of all challenges: digest before basic, SHA-256 before MD5.
+    /// `headers` are the values of all `WWW-Authenticate` headers; URLSession combines several
+    /// into one (“Basic realm="x", Digest realm="x", …”) – that is split up as well.
     static func best(from headers: [String]) -> AuthChallenge? {
         var best: AuthChallenge?
         for c in headers.flatMap(parse) {
@@ -41,18 +41,18 @@ struct AuthChallenge: Sendable, Equatable {
         return best
     }
 
-    /// Zerlegt einen Header-Wert in alle enthaltenen Aufforderungen.
+    /// Splits a header value into all challenges it contains.
     static func parse(_ header: String) -> [AuthChallenge] {
         var out: [AuthChallenge] = []
         var s = Substring(header)
         while true {
             s = s.drop { $0 == " " || $0 == "," }
             guard !s.isEmpty else { break }
-            // Schema-Token bis zum Leerzeichen
+            // scheme token up to the space
             let scheme = s.prefix { $0 != " " && $0 != "," }
             s = s.dropFirst(scheme.count)
             var c = AuthChallenge(scheme: scheme.lowercased())
-            // Parameter key=value bis zum nächsten Schema (Token ohne „=“ dahinter)
+            // key=value parameters up to the next scheme (a token not followed by “=”)
             while true {
                 let rest = s.drop { $0 == " " || $0 == "," }
                 let key = rest.prefix { $0 != "=" && $0 != " " && $0 != "," }
@@ -88,7 +88,7 @@ struct AuthChallenge: Sendable, Equatable {
         return out
     }
 
-    /// Wert für den `Authorization`-Header. Erhöht `nc`. `cnonce` nur für Tests vorgeben.
+    /// Value for the `Authorization` header. Increments `nc`. Pass `cnonce` only in tests.
     mutating func authorization(method: String, uri: String, user: String, password: String,
                                 cnonce: String? = nil) -> String {
         if isBasic {

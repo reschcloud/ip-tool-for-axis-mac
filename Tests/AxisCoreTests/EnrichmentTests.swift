@@ -4,7 +4,7 @@ import Foundation
 import Testing
 @testable import AxisCore
 
-/// Port 1 ist auf localhost geschlossen → kein HTTPS bzw. Gerät nicht erreichbar.
+/// Port 1 is closed on localhost → no HTTPS or device unreachable.
 private let closed = 1
 
 private func found(_ cam: FakeCamera, serial: String = "") -> AxisDevice {
@@ -12,10 +12,10 @@ private func found(_ cam: FakeCamera, serial: String = "") -> AxisDevice {
 }
 
 @Suite struct EnrichmentTests {
-    @Test func werkszustand() async throws {
+    @Test func factoryState() async throws {
         let cam = try await FakeCamera.start()
         defer { cam.stop() }
-        // Fund per SSDP noch ohne Seriennummer
+        // found via SSDP, no serial number yet
         let u = try #require(await Enrichment.enrich(found(cam), httpsPort: closed))
         #expect(u.serial == "ACCC8E112233" && u.model == "AXIS M3045-V Network Camera" && u.firmware == "11.11.73")
         #expect(u.needsSetup == true && u.locked == false && u.https == false && u.enriched && u.online)
@@ -24,22 +24,22 @@ private func found(_ cam: FakeCamera, serial: String = "") -> AxisDevice {
         var r = DeviceRegistry()
         r.update(found(cam))
         let ch = r.update(u)
-        #expect(ch.key == "ACCC8E112233" && r[ch.key]?.status() == "Kein Passwort gesetzt")
+        #expect(ch.key == "ACCC8E112233" && r[ch.key]?.status() == .noPassword)
     }
 
-    /// Neuere Firmware nach der Einrichtung: Geräteinfos nur mit Anmeldung.
-    @Test func gesperrt() async throws {
+    /// Newer firmware after setup: device information only with login.
+    @Test func locked() async throws {
         let cam = try await FakeCamera.start()
         defer { cam.stop() }
         cam.with { $0.users["root"] = "geheim123"; $0.locked = true }
         let u = try #require(await Enrichment.enrich(found(cam, serial: "ACCC8E112233"), httpsPort: closed))
         #expect(u.locked == true && u.needsSetup == false && u.https == false)
         #expect(u.model.isEmpty && u.serial == "ACCC8E112233")
-        #expect(u.isLocked && u.status() == "Nicht angemeldet")
+        #expect(u.isLocked && u.status() == .notLoggedIn)
     }
 
-    /// Eingerichtet, Geräteinfos aber weiter offen (ältere Firmware).
-    @Test func eingerichtetOffen() async throws {
+    /// Set up, but device information still open (older firmware).
+    @Test func setUpButOpen() async throws {
         let cam = try await FakeCamera.start()
         defer { cam.stop() }
         cam.with { $0.users["root"] = "geheim123" }
@@ -47,19 +47,19 @@ private func found(_ cam: FakeCamera, serial: String = "") -> AxisDevice {
         #expect(u.locked == false && u.needsSetup == false && !u.model.isEmpty)
     }
 
-    /// Tote Adresse (z. B. Link-Local): keine Zustandsangaben, auch kein „HTTP“.
-    @Test func unerreichbar() async throws {
+    /// Dead address (e.g. link-local): no state, not even “HTTP”.
+    @Test func unreachable() async throws {
         let dev = AxisDevice(serial: "ACCC8E000001", ip: "127.0.0.1", port: closed, online: true)
         let u = try #require(await Enrichment.enrich(dev, httpsPort: closed))
         #expect(u.enriched && u.locked == nil && u.needsSetup == nil && u.https == nil && u.model.isEmpty)
     }
 
-    @Test func nurHTTPS() async throws {
+    @Test func httpsOnly() async throws {
         let cam = try await FakeCamera.start()
         defer { cam.stop() }
         let u = try #require(await Enrichment.enrich(found(cam), httpsOnly: true, httpsPort: closed))
         #expect(u.https == false && u.needsSetup == nil && u.locked == nil)
-        #expect(u.status(httpsOnly: true) == "Kein HTTPS")
+        #expect(u.status(httpsOnly: true) == .noHTTPS)
     }
 
     @available(macOS 15, *)
@@ -71,8 +71,8 @@ private func found(_ cam: FakeCamera, serial: String = "") -> AxisDevice {
         #expect(u.https == true && u.needsSetup == true && u.serial == "ACCC8E112233" && u.connection == "HTTPS")
     }
 
-    /// Hängendes Gerät: nach der Zeitgrenze kommt ein leeres Ergebnis statt gar keinem.
-    @Test func zeitueberschreitung() async throws {
+    /// Hanging device: after the time limit there is an empty result rather than none.
+    @Test func timeout() async throws {
         let cam = try await FakeCamera.start()
         defer { cam.stop() }
         cam.with { $0.hang = true }
@@ -83,8 +83,8 @@ private func found(_ cam: FakeCamera, serial: String = "") -> AxisDevice {
         #expect(u.enriched && u.serial == "ACCC8E000002" && u.needsSetup == nil && u.locked == nil && u.https == nil)
     }
 
-    /// Abgebrochene Suche liefert nichts mehr.
-    @Test func abbruch() async throws {
+    /// A cancelled discovery returns nothing.
+    @Test func cancellation() async throws {
         let cam = try await FakeCamera.start()
         defer { cam.stop() }
         cam.with { $0.hang = true }
@@ -95,17 +95,17 @@ private func found(_ cam: FakeCamera, serial: String = "") -> AxisDevice {
         #expect(await task.value == nil)
     }
 
-    @Test func drosselung() {
+    @Test func throttling() {
         var t = EnrichThrottle(interval: 30)
         let d = AxisDevice(ip: "10.0.0.5", port: 80)
         let t0 = Date(timeIntervalSince1970: 1000)
         let results = [
             t.due(d, now: t0),
             t.due(d, now: t0.addingTimeInterval(10)),
-            t.due(AxisDevice(ip: "10.0.0.5"), now: t0.addingTimeInterval(10)), // Port 0 = 80
+            t.due(AxisDevice(ip: "10.0.0.5"), now: t0.addingTimeInterval(10)), // port 0 = 80
             t.due(AxisDevice(ip: "10.0.0.5", port: 8080), now: t0.addingTimeInterval(10)),
             t.due(d, now: t0.addingTimeInterval(31)),
-            t.due(AxisDevice(serial: "ACCC8E000001"), now: t0), // ohne Adresse nie
+            t.due(AxisDevice(serial: "ACCC8E000001"), now: t0), // never without an address
         ]
         #expect(results == [true, false, false, true, true, false])
     }

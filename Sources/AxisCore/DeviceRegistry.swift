@@ -1,25 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-/// Führt die Teilergebnisse der Suche (mDNS, SSDP, Anreicherung, IP-Scan) zu Geräten
-/// zusammen. Werttyp ohne eigene Synchronisation – der Besitzer (Actor bzw. MainActor)
-/// serialisiert die Zugriffe.
+/// Merges the partial results of discovery (mDNS, SSDP, enrichment, IP scan) into devices.
+/// Value type without its own synchronization – the owner (actor or MainActor) serializes
+/// access.
 public struct DeviceRegistry: Sendable {
     private var devs: [String: AxisDevice] = [:]
-    private var byEP: [String: String] = [:] // IP:Port -> Schlüssel
+    private var byEP: [String: String] = [:] // IP:port -> key
 
-    /// Was ein Update an der Geräteliste geändert hat.
+    /// What an update changed in the device list.
     public struct Change: Sendable, Equatable {
-        /// Schlüssel des aktualisierten Geräts ("" = ignoriert)
+        /// Key of the updated device ("" = ignored)
         public var key = ""
-        /// `key` ist neu in der Liste
+        /// `key` is new in the list
         public var added = false
-        /// dieser Schlüssel ist entfallen (in `key` aufgegangen)
+        /// This key is gone (merged into `key`)
         public var removed = ""
     }
 
     public init() {}
 
-    /// Übernimmt `d` und liefert die Änderung.
+    /// Takes over `d` and returns the change.
     @discardableResult
     public mutating func update(_ d: AxisDevice) -> Change {
         var key = d.key
@@ -29,9 +29,9 @@ public struct DeviceRegistry: Sendable {
         if !ep.isEmpty, let old = byEP[ep], old != key {
             let od = devs[old]
             if d.serial.isEmpty {
-                key = old // Nachricht ohne Seriennummer gehört zum bekannten Gerät dieser Adresse
+                key = old // message without serial belongs to the known device at this address
             } else if let od, od.serial.isEmpty {
-                // Gerät war nur per Adresse bekannt (z. B. SSDP) – jetzt kennen wir die Seriennummer
+                // Device was only known by address (e.g. SSDP) – now we know the serial
                 devs[old] = nil
                 ch.removed = old
                 if devs[key] == nil {
@@ -56,7 +56,7 @@ public struct DeviceRegistry: Sendable {
 
     public var count: Int { devs.count }
 
-    /// Alle Geräte, sortiert nach IP-Adresse.
+    /// All devices, sorted by IP address.
     public var all: [AxisDevice] {
         devs.values.sorted { ipLess($0.ip, $1.ip) }
     }

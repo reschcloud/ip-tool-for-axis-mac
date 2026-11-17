@@ -1,164 +1,164 @@
-# Axis IP Tool für macOS – Spezifikation
+# Axis IP Tool for macOS – Specification
 
-> Quelle: Claude-Doc „Axis IP Tool für macOS – Spezifikation“
-> (https://claude.ai/artifact/SiKoo61kDBVppNYVKg91FD), Stand 2026-11-17. Änderungen bitte dort
-> und hier gleichziehen.
+> Originally written as the Claude doc “Axis IP Tool für macOS – Spezifikation” (German,
+> 2026-11-17). Since the switch to English (2026-11-17) this file is the authoritative version.
 
-Ziel: eine vollständig native macOS-App plus Kommandozeilenwerkzeug, die funktional der Linux-Variante [axis-ip-tool-linux](https://github.com/reschcloud/axis-ip-tool-linux) (Stand v0.2.0) entspricht: Axis-Geräte im lokalen Netz finden, anzeigen und grundkonfigurieren, angelehnt an die AXIS IP Utility. Keine gemeinsame Codebasis mit Linux, aber gleiche Funktionen, gleiches Verhalten und dieselben Erkenntnisse zu VAPIX und Firmware-Eigenheiten. Kein offizielles Produkt der Axis Communications AB.
+Goal: a fully native macOS app plus command line tool that is functionally equivalent to the Linux version [axis-ip-tool-linux](https://github.com/reschcloud/axis-ip-tool-linux) (as of v0.2.0): find Axis devices on the local network, list them and do the basic setup, modelled on AXIS IP Utility. No shared code base with Linux, but the same features, the same behaviour and the same findings about VAPIX and firmware quirks. Not an official product of Axis Communications AB.
 
-## 1. Rahmenbedingungen
+## 1. Constraints
 
-- Name „Axis IP Tool“, Bundle-ID `io.github.reschcloud.AxisIpTool` (wie Linux), Repo `github.com/reschcloud/axis-ip-tool-macos`, Lizenz GPL-3.0-or-later
-- Sprache: Swift 6 mit striktem Concurrency-Checking, UI: SwiftUI, AppKit nur wo nötig
-- Minimum: macOS 14 (Sonoma), Universal Binary (Apple Silicon und Intel)
-- Keine Fremdabhängigkeiten, nur Apple-Frameworks: Network, Foundation (URLSession), CryptoKit (Digest-Hashes), Security (Schlüsselbund), OSLog
-- Reines Swift Package ohne `.xcodeproj`: Ein Makefile baut per `swift build`, packt das `.app`-Bundle mit Info.plist und signiert es; Xcode öffnet `Package.swift` direkt. **Xcode muss installiert sein**: Die Command Line Tools (Swift 6.4, SDK 27) liefern die Makro-Plugins für SwiftUI (`@State`) und Swift Testing (`@Test`) nicht mit; nur `axisctl` baut ohne Xcode. Der Build-Ordner liegt außerhalb des Repos (`~/Library/Caches`), weil `codesign` an den Dateiattributen des Nextcloud-Ordners scheitert
-- Zwei Programme wie bei Linux: die App und das CLI `axisctl`
-- Verteilung: DMG über GitHub Releases, signiert und notarisiert mit Developer ID; nicht im Mac App Store. Die App aktualisiert sich nicht selbst, die Version steht in „Über Axis IP Tool“ und `axisctl version`
-- Lokalisierung: Deutsch (Hauptsprache, wie Linux) und Englisch. UI-Texte, Code-Kommentare und Commit-Messages auf Deutsch
+- Name “Axis IP Tool”, bundle ID `io.github.reschcloud.AxisIpTool` (as on Linux), repo `github.com/reschcloud/axis-ip-tool-macos`, licence GPL-3.0-or-later
+- Language: Swift 6 with strict concurrency checking, UI: SwiftUI, AppKit only where needed
+- Minimum: macOS 14 (Sonoma), universal binary (Apple silicon and Intel)
+- No third-party dependencies, Apple frameworks only: Network, Foundation (URLSession), CryptoKit (digest hashes), Security (keychain), OSLog
+- Plain Swift package without `.xcodeproj`: a Makefile builds via `swift build`, packages the `.app` bundle with Info.plist and signs it; Xcode opens `Package.swift` directly. **Xcode must be installed**: the Command Line Tools (Swift 6.4, SDK 27) do not ship the macro plugins for SwiftUI (`@State`) and Swift Testing (`@Test`); only `axisctl` builds without Xcode. The build folder lives outside the repo (`~/Library/Caches`) because `codesign` fails on the extended attributes that sync services (e.g. Nextcloud) set
+- Two programs as on Linux: the app and the CLI `axisctl`
+- Distribution: DMG via GitHub Releases, signed and notarized with a Developer ID; not in the Mac App Store. The app does not update itself; the version is shown in “About Axis IP Tool” and by `axisctl version`
+- Localization: **English is the primary language**, German as a translation. Code comments, commit messages and documentation in English. UI texts are written in English in the code and translated via `tr()` (table in `AxisCore`, so the CLI can use it too)
 
-## 2. Funktionsumfang (MVP)
+## 2. Features (MVP)
 
-Der MVP entspricht dem Funktionsumfang der Linux-Variante v0.2.0; mit \* markierte Punkte gibt es zusätzlich nur auf macOS.
+The MVP matches the features of the Linux version v0.2.0; items marked \* exist on macOS only.
 
-| Funktion | Umsetzung |
+| Feature | Implementation |
 | --- | --- |
-| Geräte finden | Bonjour + SSDP, automatisch beim Start und laufend, ⌘R erneut suchen |
-| Suche über IP-Bereiche\* | aktive Abfrage für geroutete Netze ohne Multicast (3.1) |
-| Modell, Seriennummer, Firmware | `basicdeviceinfo.cgi`, bei gesperrten Geräten nach der Anmeldung |
-| Werkszustand erkennen, Erstpasswort | `systemready.cgi`, `pwdgrp.cgi` |
-| Anmelden | Zugangsdaten je Gerät, wahlweise für alle nicht angemeldeten Geräte; optional im Schlüsselbund\* |
-| IPv4 (DHCP/statisch), Hostname, DNS | `network_settings.cgi`, Fallback `param.cgi` |
-| Zeitzone und Uhrzeit | `time.cgi`, Fallback `date.cgi` |
-| NTP-Server | `ntp.cgi`, Fallback `param.cgi` |
-| Vorschaubild | `jpg/image.cgi`, 1 Bild/s |
-| Mehrere Geräte auf einmal | Passwort, fortlaufende IPs, Hostname-Muster, Zeit/NTP; CSV-Plan; Protokoll als CSV |
-| Webseite öffnen, Neustart | Standardbrowser, `restart.cgi` |
-| Werkseinstellungen (wahlweise mit IP) | `factorydefault.cgi` / `hardfactorydefault.cgi` |
-| Details kopieren, Liste als CSV\* | Zwischenablage, Dateiexport |
-| Kommandozeile | `axisctl` mit denselben Unterbefehlen wie Linux (siehe 5) |
+| Find devices | Bonjour + SSDP, automatically at launch and continuously, ⌘R to search again |
+| Search IP ranges\* | active queries for routed networks without multicast (3.1) |
+| Model, serial number, firmware | `basicdeviceinfo.cgi`, for locked devices after logging in |
+| Detect factory state, initial password | `systemready.cgi`, `pwdgrp.cgi` |
+| Log in | credentials per device, optionally for all devices not logged in; optionally in the keychain\* |
+| IPv4 (DHCP/static), host name, DNS | `network_settings.cgi`, fallback `param.cgi` |
+| Time zone and clock | `time.cgi`, fallback `date.cgi` |
+| NTP servers | `ntp.cgi`, fallback `param.cgi` |
+| Snapshot preview | `jpg/image.cgi`, 1 frame/s |
+| Several devices at once | password, consecutive IPs, host name pattern, time/NTP; CSV plan; log as CSV |
+| Open web page, restart | default browser, `restart.cgi` |
+| Factory defaults (optionally incl. IP) | `factorydefault.cgi` / `hardfactorydefault.cgi` |
+| Copy details, list as CSV\* | clipboard, file export |
+| Command line | `axisctl` with the same subcommands as on Linux (see 5) |
 
-Später (nicht MVP): Firmware-Update, Identifizieren (LED/Signalton), MJPEG-Livestream, Menüleisten-Modus, Wahl der Netzwerkschnittstelle.
+Later (not MVP): firmware update, identify (LED/beep), MJPEG live stream, menu bar mode, choice of network interface.
 
-IP-Zuweisung per ARP/Ping entfällt vorerst: Die Linux-Variante hat sie am 2026-11-17 entfernt. Damit entfallen auch der privilegierte Helper und die Root-Rechte.
+IP assignment via ARP/ping is dropped for now: the Linux version removed it on 2026-11-17. This also removes the privileged helper and the need for root.
 
-## 3. Geräteerkennung
+## 3. Device discovery
 
-- Bonjour mit `NWBrowser` auf `_axis-video._tcp` und `_vapix-http._tcp`, Endpunkte auf IPv4 auflösen (Loopback ignorieren). Seriennummer aus dem TXT-Eintrag `macaddress`, sonst aus dem Dienstnamen („AXIS M3045-V - ACCC8E123456“ → Name + Seriennummer). Der Dienstname liefert auch das Modell, wenn die Geräteinfos gesperrt sind. Verschwindet ein Dienst, wird das Gerät als offline markiert.
-- SSDP/UPnP: M-SEARCH an 239.255.255.250:1900 sofort und dann alle 30 s; Antworten mit „AXIS“ im Server-Header oder in der Device-Description auswerten.
-- Zusammenführen in einer Registry (wird von App und CLI genutzt): Schlüssel = Seriennummer, sonst IP; Einträge ohne Seriennummer werden umgeschlüsselt, sobald sie bekannt ist. Eine Link-Local-Adresse (169.254/16) verdrängt keine routbare. Der vom Gerät gelesene Hostname hat Vorrang vor dem mDNS-Namen (ältere Firmware kündigt immer `axis-<seriennummer>` an). Zustandsangaben gelten nur für die Adresse, unter der sie ermittelt wurden.
-- Anreicherung je Fund (höchstens alle 30 s pro Adresse, Timeout 6 s), ohne Anmeldung:
-  - `basicdeviceinfo.cgi`, Methode `getAllUnrestrictedProperties` → Modell, Firmware, Seriennummer. Neuere AXIS OS (gesehen an P3225-VE Mk II) antworten nach dem Anlegen eines Benutzers mit 401 → Gerät gilt als gesperrt; die Firmware wird nach der Anmeldung mit `getAllProperties` nachgeladen. Sehr alte Firmware ohne JSON-API: `param.cgi`.
-  - Werkszustand über `systemready.cgi` (`needsetup`, ohne Anmeldung). AXIS OS 11 beantwortet `pwdgrp.cgi?action=get` auch im Werkszustand mit 401; die alte Heuristik der AXIS IP Utility (anonymes `pwdgrp.cgi` antwortet = kein Benutzer) ist nur Rückfall für alte Firmware.
-  - Protokoll: TLS-Handshake auf Port 443, Ergebnis 2 min gecacht → HTTPS, sonst HTTP-Port des Funds. Nur melden, wenn das Gerät unter dieser Adresse geantwortet hat (sonst erscheint eine tote Link-Local-Adresse als „HTTP“).
-- Info.plist: `NSLocalNetworkUsageDescription` und `NSBonjourServices` mit beiden Diensttypen. macOS fragt beim ersten Start nach Zugriff aufs lokale Netz; ohne Freigabe kommen weder Bonjour- noch SSDP-Antworten an → verständlichen Hinweis anzeigen. Das CLI hat keine eigene Info.plist; das Verhalten dort in Claude Code prüfen.
-- SSDP-Antworten kommen auf einem zufälligen UDP-Port zurück; eine strenge Firewall kann sie blockieren, Bonjour ist davon nicht betroffen.
+- Bonjour with `NWBrowser` on `_axis-video._tcp` and `_vapix-http._tcp`, resolve endpoints to IPv4 (ignore loopback). Serial number from the TXT record `macaddress`, otherwise from the service name (“AXIS M3045-V - ACCC8E123456” → name + serial number). The service name also provides the model when the device information is locked. When a service disappears, the device is marked offline.
+- SSDP/UPnP: M-SEARCH to 239.255.255.250:1900 immediately and then every 30 s; evaluate responses with “AXIS” in the server header or in the device description.
+- Merging in a registry (used by app and CLI): key = serial number, otherwise IP; entries without a serial number are re-keyed as soon as it is known. A link-local address (169.254/16) never replaces a routable one. The host name read from the device takes precedence over the mDNS name (older firmware always announces `axis-<serial>`). State only applies to the address it was determined for.
+- Enrichment per find (at most every 30 s per address, timeout 6 s), without login:
+  - `basicdeviceinfo.cgi`, method `getAllUnrestrictedProperties` → model, firmware, serial number. Newer AXIS OS (seen on P3225-VE Mk II) answer with 401 once a user exists → the device counts as locked; the firmware is loaded with `getAllProperties` after logging in. Very old firmware without the JSON API: `param.cgi`.
+  - Factory state via `systemready.cgi` (`needsetup`, no login). AXIS OS 11 answers `pwdgrp.cgi?action=get` with 401 even in factory state; the old AXIS IP Utility heuristic (anonymous `pwdgrp.cgi` answers = no user) is only a fallback for old firmware.
+  - Protocol: TLS handshake on port 443, result cached for 2 min → HTTPS, otherwise the HTTP port of the find. Only report it if the device answered at this address (otherwise a dead link-local address shows up as “HTTP”).
+- Info.plist: `NSLocalNetworkUsageDescription` and `NSBonjourServices` with both service types. macOS asks for local network access at first launch; without permission neither Bonjour nor SSDP responses arrive → show a clear hint. The CLI has no Info.plist of its own; check its behaviour in Claude Code.
+- SSDP responses arrive on a random UDP port; a strict firewall can block them, Bonjour is not affected.
 
-### 3.1 Suche über IP-Adressen (nur macOS)
+### 3.1 Searching IP addresses (macOS only)
 
-- Bonjour und SSDP reichen nicht über Router hinweg, daher zusätzlich aktive Suche über IP-Bereiche
-- Eingabe: CIDR (z. B. 10.20.0.0/22), Bereich von–bis oder einzelne Adressen; zuletzt genutzte Bereiche merken
-- Ablauf je Adresse: TCP-Verbindung auf Port 80 und 443 prüfen (NWConnection, kurzer Timeout), dann `basicdeviceinfo.cgi`. Treffer sind gültige Axis-Antworten und auch ein 401, wenn `systemready.cgi` antwortet oder die Digest-Realm auf Axis hinweist (gesperrte Geräte, in Claude Code an echter Kamera prüfen)
-- Parallel mit begrenzter Nebenläufigkeit (TaskGroup, z. B. 64 gleichzeitig), Fortschrittsanzeige und Abbrechen-Button
-- Größenlimit mit Warnung ab /16, damit keine riesigen Netze versehentlich gescannt werden
-- Gefundene Geräte landen in derselben Liste und Registry, Quelle „IP-Scan“. Im CLI als `axisctl list -range 10.20.0.0/22`
+- Bonjour and SSDP do not cross routers, hence an additional active search over IP ranges
+- Input: CIDR (e.g. 10.20.0.0/22), from–to range or single addresses; remember recently used ranges
+- Per address: check TCP connection on ports 80 and 443 (NWConnection, short timeout), then `basicdeviceinfo.cgi`. Hits are valid Axis responses and also a 401 if `systemready.cgi` answers or the digest realm points to Axis (locked devices; verify against a real camera in Claude Code)
+- In parallel with limited concurrency (TaskGroup, e.g. 64 at a time), progress display and cancel button
+- Size limit with a warning from /16 on, so that huge networks are not scanned by accident
+- Found devices go into the same list and registry, source “IP scan”. In the CLI as `axisctl list -range 10.20.0.0/22`
 
-## 4. Konfiguration über VAPIX
+## 4. Configuration via VAPIX
 
-### 4.1 Verbindung und Anmeldung
+### 4.1 Connection and login
 
-- Eigene HTTP-Digest-Implementierung mit MD5 und SHA-256 (CryptoKit), `qop=auth`, Basic nur wenn das Gerät es verlangt. Grund: URLSession beherrscht Digest mit SHA-256 nicht zuverlässig; die Linux-Variante löst das genauso.
-- HTTPS bevorzugen, Rückfall auf HTTP. Einstellung „Nur HTTPS verwenden“ (App: Einstellungen, CLI: `--https-only`) verbietet den Rückfall; Geräte ohne HTTPS zeigen dann den Status „Kein HTTPS“.
-- Selbst ausgestellte Zertifikate werden ohne Prüfung akzeptiert und auch nicht gemerkt (bewusste Entscheidung, wie Linux): verschlüsselt, aber kein Schutz gegen einen aktiven Angreifer im Netz. In der README so benennen.
-- Zugangsdaten nur über `pwdgrp.cgi?action=get` prüfen (verlangt immer Admin). `basicdeviceinfo.cgi` und `param.cgi` antworten je nach Gerät auch anonym, also auch bei falschem Passwort. Jede 401 mit gespeicherten Zugangsdaten setzt „Passwort falsch“.
-- Zugangsdaten liegen im Speicher; optional pro Gerät im Schlüsselbund (`kSecClassInternetPassword`, nur macOS). Beim Anmelden: „Diese Zugangsdaten auch bei allen anderen nicht angemeldeten Geräten verwenden (n)“.
+- Own HTTP digest implementation with MD5 and SHA-256 (CryptoKit), `qop=auth`, basic only if the device asks for it. Reason: URLSession does not reliably support digest with SHA-256; the Linux version does the same.
+- Prefer HTTPS, fall back to HTTP. The setting “Use HTTPS only” (app: settings, CLI: `--https-only`) forbids the fallback; devices without HTTPS then show the status “No HTTPS”.
+- Self-signed certificates are accepted without verification and are not pinned either (deliberate decision, as on Linux): encrypted, but no protection against an active attacker on the network. State this in the README.
+- Check credentials only via `pwdgrp.cgi?action=get` (always requires admin). `basicdeviceinfo.cgi` and `param.cgi` may answer anonymously depending on the device, i.e. even with a wrong password. Every 401 with stored credentials sets “Wrong password”.
+- Credentials are kept in memory; optionally per device in the keychain (`kSecClassInternetPassword`, macOS only). When logging in: “Also use these credentials for all other devices not logged in (n)”.
 
-### 4.2 Erstpasswort und Netzwerk
+### 4.2 Initial password and network
 
-- Erstpasswort im Werkszustand: `POST /axis-cgi/pwdgrp.cgi` mit `action=add`, `grp=root` für root sonst `users`, `sgrp=admin:operator:viewer:ptz`, ohne Anmeldung. Antwortet die Firmware mit „error“ (ältere Geräte mit vorhandenem root ohne Passwort) → `action=update`. Eine 401 heißt: es gibt schon einen Benutzer.
-- Netzwerk: `network_settings.cgi` mit `getNetworkInfo`, `setResolverConfiguration`, `setHostnameConfiguration`, zuletzt `setIPv4AddressConfiguration` (IPv4 statisch/DHCP, Präfix, Gateway, DNS, Hostname). Fallback für ältere Firmware: `param.cgi` (Network.\*). Greift der Hostname per JSON nicht, per `param.cgi` nachsetzen.
-- Ein Verbindungsabbruch nach dem Setzen der IP gilt als Erfolg. Danach das Gerät unter der neuen Adresse neu anreichern.
-- Eingaben validieren: IPv4-Format, Präfix oder Maske, Gateway im selben Netz, Hostname nach RFC 1123.
+- Initial password in factory state: `POST /axis-cgi/pwdgrp.cgi` with `action=add`, `grp=root` for root, otherwise `users`, `sgrp=admin:operator:viewer:ptz`, without login. If the firmware answers with “error” (older devices with an existing root without password) → `action=update`. A 401 means: a user already exists.
+- Network: `network_settings.cgi` with `getNetworkInfo`, `setResolverConfiguration`, `setHostnameConfiguration`, and finally `setIPv4AddressConfiguration` (IPv4 static/DHCP, prefix, gateway, DNS, host name). Fallback for older firmware: `param.cgi` (Network.\*). If the host name does not stick via JSON, set it via `param.cgi`.
+- A dropped connection after setting the IP counts as success. Afterwards enrich the device again at its new address.
+- Validate input: IPv4 format, prefix or mask, gateway in the same network, host name per RFC 1123.
 
-### 4.3 Datum, Zeit, NTP
+### 4.3 Date, time, NTP
 
-- Zeitzone: `time.cgi` `setTimeZone` (IANA-Name, Vorschlag = Zeitzone des Macs); Uhrzeit vom Mac übernehmen: `setDateTime`, Fallback `date.cgi?action=set`.
-- NTP: `ntp.cgi` `getNTPInfo`/`setNTPClientConfiguration` (aus, per DHCP, manuelle Server), Fallback `param.cgi`. Manuelle Uhrzeit nur ohne NTP sinnvoll.
+- Time zone: `time.cgi` `setTimeZone` (IANA name, suggestion = the Mac's time zone); take the clock from the Mac: `setDateTime`, fallback `date.cgi?action=set`.
+- NTP: `ntp.cgi` `getNTPInfo`/`setNTPClientConfiguration` (off, via DHCP, manual servers), fallback `param.cgi`. Setting the clock manually only makes sense without NTP.
 
-### 4.4 Vorschaubild
+### 4.4 Snapshot preview
 
-- Schnappschuss per `GET /axis-cgi/jpg/image.cgi` (Breite wählbar, z. B. 640) mit Anmeldung, automatisch 1 Bild/s, solange das Fenster offen ist. Antwort auf JPEG-Signatur prüfen.
-- Mehrkanal-Geräte und Encoder: Kanal wählbar (`camera=1…n`)
-- Anzeige im Inspector und als eigenes Fenster, Bild speichern oder kopieren
-- Zugangsdaten bei Bedarf abfragen; Fehler wie 401 oder kein Bild verständlich anzeigen
+- Snapshot via `GET /axis-cgi/jpg/image.cgi` (selectable width, e.g. 640) with login, automatically 1 frame/s while the window is open. Check the response for the JPEG signature.
+- Multi-channel devices and encoders: selectable channel (`camera=1…n`)
+- Shown in the inspector and as a separate window; save or copy the image
+- Ask for credentials if needed; show errors such as 401 or no image in plain words
 
-### 4.5 Neustart und Werkseinstellungen
+### 4.5 Restart and factory defaults
 
-- Neustart: `restart.cgi`, mit Bestätigung
-- Werkseinstellungen: `factorydefault.cgi` (Netzwerkeinstellungen bleiben, Voreinstellung) oder `hardfactorydefault.cgi` (alles, das Gerät ist danach unter einer anderen Adresse). Abbruch der Verbindung gilt als Erfolg
+- Restart: `restart.cgi`, with confirmation
+- Factory defaults: `factorydefault.cgi` (network settings are kept, default) or `hardfactorydefault.cgi` (everything; the device ends up at a different address). A dropped connection counts as success
 
-### 4.6 Mehrfachkonfiguration
+### 4.6 Batch configuration
 
-- Mehrere Geräte auswählen → gemeinsame Einstellungen: Erstpasswort bzw. Anmeldung, IP-Bereich (Start-IP/Präfix, Gateway, DNS) oder DHCP, Hostname-Muster, Zeitzone, NTP. Leere Felder bedeuten „nicht ändern“.
-- Planung (`BatchPlanner`): Reihenfolge nach IP oder Seriennummer; fortlaufende IPs ab Start, überspringt belegte Adressen (bekannte Geräte und TCP 80/443 antwortet oder lehnt ab), Gateway, Netz- und Broadcast-Adresse.
-- Hostname-Muster: fester Text plus `#` für eine fortlaufende Nummer (`kamera-##` → kamera-01, Startwert einstellbar) und/oder `@` für die letzte Zahl der IP (`cam-@` → cam-20). Großbuchstaben, Leerzeichen, `_` und Umlaute werden angepasst.
-- Vorschau-Tabelle mit geplanter IP und Hostname, einzeln änderbar; Konflikte (doppelt, belegt, außerhalb des Netzes, ungültiger Hostname) werden nach jeder Änderung neu geprüft und markiert.
-- Alternativ CSV-Plan: Spalten Seriennummer, IP, Hostname; Trennzeichen `;`, `,` oder Tab; Kopfzeile optional, Spalten in beliebiger Reihenfolge. Seriennummern ohne passendes Gerät melden.
-- Ausführung nacheinander, je Gerät: Erstpasswort → Anmeldung prüfen → Zeitzone → NTP → Netzwerk (Hostname, IP zuletzt). Ein Fehler stoppt die übrigen Geräte nicht. Fortschritt je Gerät, am Ende Protokoll als CSV (Semikolon-getrennt) speichern.
-- Die Linux-Tests in `internal/axis/batch_test.go` als Vorlage für die Swift-Tests übernehmen.
+- Select several devices → common settings: initial password or login, IP range (start IP/prefix, gateway, DNS) or DHCP, host name pattern, time zone, NTP. Empty fields mean “do not change”.
+- Planning (`BatchPlanner`): order by IP or serial number; consecutive IPs from the start address, skipping used addresses (known devices and TCP 80/443 answers or refuses), gateway, network and broadcast address.
+- Host name pattern: fixed text plus `#` for a running number (`camera-##` → camera-01, adjustable start value) and/or `@` for the last number of the IP (`cam-@` → cam-20). Upper case, spaces, `_` and umlauts are adjusted.
+- Preview table with planned IP and host name, editable per row; conflicts (duplicate, in use, outside the network, invalid host name) are checked again and marked after every change.
+- Alternatively a CSV plan: columns serial number, IP, host name; separator `;`, `,` or tab; header row optional, columns in any order. Report serial numbers without a matching device.
+- Run sequentially, per device: initial password → check login → time zone → NTP → network (host name, IP last). An error does not stop the other devices. Progress per device; at the end save the log as CSV (semicolon-separated).
+- Use the Linux tests in `internal/axis/batch_test.go` as a template for the Swift tests.
 
-## 5. Architektur
+## 5. Architecture
 
-Ein Swift Package mit drei Zielen, kein Helper mehr.
+One Swift package with three targets, no helper any more.
 
-- `AxisCore` (Library, ohne UI): `AxisDevice` (inkl. Status und Verbindung), `DeviceRegistry`, `DiscoveryService` (Bonjour + SSDP + IP-Scan als `AsyncStream`), `VapixClient` (actor, async/await) mit `DigestAuth`, `BatchPlanner`/`BatchRunner`, CSV (Plan lesen, Liste und Protokoll schreiben), `KeychainStore`, `Settings` (UserDefaults: Nur HTTPS, letzte IP-Bereiche)
-- `AxisIPTool` (ausführbar, SwiftUI-App): Views und `DeviceListModel` mit `@Observable`; das Makefile packt es mit `Info.plist` und Icon zu `Axis IP Tool.app`
-- `axisctl` (ausführbar, CLI): Unterbefehle wie Linux – `list` (`-t` Suchdauer, `-range`\*), `info`, `init`, `net` (`-ip`, `-gw`, `-dns`, `-hostname`, `-dhcp`), `time` (`-tz`, `-sync`, `-ntp`), `restart`, `reset` (`-all`, `-y`), `batch` (`-init`, `-ip`, `-hostname`, `-ntp`, `-csv`, `-dry-run`), `version`; global `--https-only`. Passwort aus `$AXIS_PASSWORD` oder Terminal-Abfrage. Ohne Fremdbibliothek für das Argument-Parsing
-- Logging mit OSLog, keine Passwörter loggen
+- `AxisCore` (library, no UI): `AxisDevice` (incl. status and connection), `DeviceRegistry`, `DiscoveryService` (Bonjour + SSDP + IP scan as an `AsyncStream`), `VapixClient` (actor, async/await) with `DigestAuth`, `BatchPlanner`/`BatchRunner`, CSV (read plan, write list and log), `KeychainStore`, `Settings` (UserDefaults: HTTPS only, recent IP ranges), localization (`tr`)
+- `AxisIPTool` (executable, SwiftUI app): views and `DeviceListModel` with `@Observable`; the Makefile packages it with `Info.plist`, the `.lproj` folders and the icon as `Axis IP Tool.app`
+- `axisctl` (executable, CLI): subcommands as on Linux – `list` (`-t` search duration, `-range`\*), `info`, `init`, `net` (`-ip`, `-gw`, `-dns`, `-hostname`, `-dhcp`), `time` (`-tz`, `-sync`, `-ntp`), `restart`, `reset` (`-all`, `-y`), `batch` (`-init`, `-ip`, `-hostname`, `-ntp`, `-csv`, `-dry-run`), `version`; global `--https-only`. Password from `$AXIS_PASSWORD` or prompted in the terminal. No third-party library for argument parsing
+- Logging with OSLog, never log passwords
 
-## 6. Oberfläche
+## 6. User interface
 
-- Hauptfenster: `Table` mit den Spalten Name, Hostname, IP-Adresse (numerisch sortiert, Voreinstellung), Seriennummer, Modell, Firmware, Verbindung (HTTPS/HTTP), Status. Zellen aktualisieren sich live, ohne dass die Auswahl verloren geht
-- Status in dieser Rangfolge: Offline → Kein HTTPS (nur bei „Nur HTTPS“) → Kein Passwort gesetzt → Passwort falsch → Link-Local-Adresse → Angemeldet → Nicht angemeldet. „Nicht angemeldet“ und „Passwort falsch“ sind klickbar und öffnen die Anmeldung; „Gesperrt“ nur als Tooltip
-- Toolbar: Aktualisieren, Suchfeld (filtert alle Spalten), Mehrere konfigurieren, Netzwerk, Datum & Zeit, Vorschau, Im Browser öffnen; IP-Bereich durchsuchen\*
-- Inspector rechts mit Gerätedetails und Vorschaubild, Kopieren in die Zwischenablage
-- Sheets: Anmelden, Passwort setzen, Netzwerk, Datum & Zeit, Neustart und Werkseinstellungen (mit Bestätigung, Option „Netzwerkeinstellungen behalten“), Mehrfach-Assistent mit `NavigationStack` (Einstellungen → Vorschau mit Konflikten → Ausführung mit Protokoll)
-- Mehrfachauswahl mit ⌘/⇧-Klick und ⌘A; Kontextmenü pro Zeile; Tastaturkürzel ⌘R aktualisieren, ⌘O im Browser öffnen, ⌘, Einstellungen
-- Einstellungsfenster: „Nur HTTPS verwenden“, Zugangsdaten im Schlüsselbund speichern
-- Hell/Dunkel automatisch wie native macOS-Apps
+- Main window: `Table` with the columns Name, Host name, IP address (sorted numerically, default), Serial number, Model, Firmware, Connection (HTTPS/HTTP), Status. Cells update live without losing the selection
+- Status in this order of precedence: Offline → No HTTPS (only with “HTTPS only”) → No password set → Wrong password → Link-local address → Logged in → Not logged in. “Not logged in” and “Wrong password” are clickable and open the login; “Locked” only as a tooltip
+- Toolbar: Refresh, search field (filters all columns), Configure several, Network, Date & Time, Preview, Open in browser; Search IP range\*
+- Inspector on the right with device details and snapshot, copy to clipboard
+- Sheets: Log in, Set password, Network, Date & Time, Restart and Factory defaults (with confirmation, option “Keep network settings”), batch assistant with `NavigationStack` (settings → preview with conflicts → run with log)
+- Multiple selection with ⌘/⇧-click and ⌘A; context menu per row; keyboard shortcuts ⌘R refresh, ⌘O open in browser, ⌘, settings
+- Settings window: “Use HTTPS only”, save credentials in the keychain
+- Light/dark automatically like native macOS apps
 
 ## 7. Tests
 
-- Swift Testing (`import Testing`), läuft mit `make test` (braucht Xcode)
-- Parser mit Beispielantworten als Fixtures: Dienstnamen, TXT-Einträge, SSDP-Header, Device-XML, `basicdeviceinfo`, `getNetworkInfo`, `getNTPInfo`, `param.cgi`-Listen, CSV-Plan
-- Registry: Umschlüsseln, Link-Local-Vorrang, Hostname-Vorrang, Gesperrt-Status (Vorlage: Linux `registry_test.go`)
-- `BatchPlanner`: IP-Vergabe, Überspringen, Hostname-Muster, Konfliktprüfung (Vorlage: Linux `batch_test.go`)
-- `VapixClient` gegen eine Fake-Kamera im Test (lokaler HTTP-Server mit `NWListener`) inkl. Digest MD5/SHA-256, gesperrter Geräteinfos, Werkszustand, NTP, Snapshot (Vorlage: Linux `vapix_test.go`)
-- Manuell an echten Kameras: AXIS P3225-VE Mk II und Q2101-TE (AXIS OS 11.11) sind vorhanden; zusätzlich eine ältere Firmware 9.x, falls verfügbar
+- Swift Testing (`import Testing`), run with `make test` (needs Xcode)
+- Parsers with sample responses as fixtures: service names, TXT records, SSDP headers, device XML, `basicdeviceinfo`, `getNetworkInfo`, `getNTPInfo`, `param.cgi` lists, CSV plan
+- Registry: re-keying, link-local precedence, host name precedence, locked status (template: Linux `registry_test.go`)
+- `BatchPlanner`: IP assignment, skipping, host name patterns, conflict checks (template: Linux `batch_test.go`)
+- `VapixClient` against a fake camera in the tests (local HTTP server with `NWListener`) incl. digest MD5/SHA-256, locked device information, factory state, NTP, snapshot (template: Linux `vapix_test.go`)
+- Localization: every translation keeps the placeholders of the English text
+- Manually on real cameras: AXIS P3225-VE Mk II and Q2101-TE (AXIS OS 11.11) are available; additionally an older firmware 9.x if possible
 
-## 8. Anleitung für Claude Code (Inhalt für CLAUDE.md)
+## 8. Instructions for Claude Code (content for CLAUDE.md)
 
-- Projekt: native macOS-App „Axis IP Tool“ plus CLI `axisctl` in Swift/SwiftUI; diese Spezifikation liegt als SPEC.md im Repo
-- Referenz für Verhalten und Fallstricke ist die Linux-Variante `axis_ip_tool_linux` (Pfad siehe CLAUDE.md; dort CLAUDE.md, `internal/axis`): bei Unklarheiten dort nachsehen, Ergebnisse gleich halten
-- Keine Fremdabhängigkeiten, nur Apple-Frameworks; Kernlogik in `AxisCore`, App und CLI dünn
-- Bauen und testen mit `make` bzw. `swift build` und `swift test`; nie nacktes `swift build` im Repo, der Build-Ordner gehört nach `~/Library/Caches`
-- Reihenfolge:
-  1. Package-Gerüst, Makefile, App-Bundle, Modelle und Registry mit Tests
-  2. `VapixClient` mit Digest, Fake-Kamera-Tests
-  3. Anreicherung (`basicdeviceinfo`, `systemready`, HTTPS-Erkennung)
-  4. Bonjour, dann SSDP
-  5. `axisctl list` und `info` – früher Test an echten Kameras
-  6. SwiftUI-Tabelle mit Status und Anmelden
-  7. Erstpasswort, Netzwerk, Datum/Zeit/NTP (jeweils CLI + App)
-  8. Vorschaubild, Neustart, Werkseinstellungen
-  9. Mehrfachkonfiguration (Planner, `axisctl batch`, Assistent)
-  10. IP-Bereichssuche, CSV-Export, Schlüsselbund
-  11. Release: DMG, Signatur, Notarisierung, GitHub-Actions-Workflow
-- VAPIX-Endpunkte gegen die offizielle VAPIX-Doku und eine echte Kamera prüfen
-- Nach jedem Schritt: bauen, Tests laufen lassen, kurz committen
+- Project: native macOS app “Axis IP Tool” plus CLI `axisctl` in Swift/SwiftUI; this specification is SPEC.md in the repo
+- The reference for behaviour and pitfalls is the Linux version `axis_ip_tool_linux` (path see CLAUDE.md; there: CLAUDE.md, `internal/axis`): check there when in doubt, keep results identical
+- No third-party dependencies, Apple frameworks only; core logic in `AxisCore`, app and CLI thin
+- Build and test with `make` or `swift build` and `swift test`; never a bare `swift build` in the repo, the build folder belongs in `~/Library/Caches`
+- Order:
+  1. Package skeleton, Makefile, app bundle, models and registry with tests
+  2. `VapixClient` with digest, fake camera tests
+  3. Enrichment (`basicdeviceinfo`, `systemready`, HTTPS detection)
+  4. Bonjour, then SSDP
+  5. `axisctl list` and `info` – early test with real cameras
+  6. SwiftUI table with status and login
+  7. Initial password, network, date/time/NTP (CLI + app each)
+  8. Snapshot preview, restart, factory defaults
+  9. Batch configuration (planner, `axisctl batch`, assistant)
+  10. IP range search, CSV export, keychain
+  11. Release: DMG, signing, notarization, GitHub Actions workflow
+- Verify VAPIX endpoints against the official VAPIX documentation and a real camera
+- After every step: build, run the tests, commit briefly
 
-## 9. Offene Fragen
+## 9. Open questions
 
-- Gibt es eine Developer ID (Apple Developer Program)? Ohne sie bleibt das DMG ad hoc signiert, und Gatekeeper warnt beim ersten Start.
-- Zusätzlich als Homebrew-Cask anbieten (Gegenstück zum `install.sh` der Linux-Variante)?
-- Schlüsselbund nur für die App oder auch für `axisctl`?
+- Is there a Developer ID (Apple Developer Program)? Without it the DMG stays ad-hoc signed and Gatekeeper warns at first launch.
+- Also offer a Homebrew cask (counterpart to the `install.sh` of the Linux version)?
+- Keychain only for the app or for `axisctl` as well?

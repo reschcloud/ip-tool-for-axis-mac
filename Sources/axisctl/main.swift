@@ -3,22 +3,22 @@
 import AxisCore
 import Foundation
 
-let usage = """
-    axisctl – Axis-Geräte finden und grundkonfigurieren
+let usage = tr("""
+    axisctl – find and set up Axis devices
 
-    Befehle:
-      list      Geräte suchen
-      info      Geräteinformationen anzeigen
-      init      ersten Administrator anlegen
-      net       Netzwerk einstellen
-      time      Zeitzone, Uhrzeit, NTP einstellen
-      restart   Gerät neu starten
-      reset     Werkseinstellungen
-      batch     mehrere Geräte konfigurieren
-      version   Version anzeigen
+    Commands:
+      list      search for devices
+      info      show device information
+      init      create the first administrator
+      net       configure the network
+      time      set time zone, clock, NTP
+      restart   restart a device
+      reset     factory defaults
+      batch     configure several devices
+      version   show the version
 
-    Passwort aus $AXIS_PASSWORD oder per Abfrage. Global: --https-only
-    """
+    Password from $AXIS_PASSWORD or prompted. Global option: --https-only
+    """)
 
 var args = Array(CommandLine.arguments.dropFirst())
 let httpsOnly = args.contains("--https-only")
@@ -30,7 +30,7 @@ case "version", "--version":
 case "", "-h", "--help", "help":
     print(usage)
 case let cmd:
-    FileHandle.standardError.write(Data("axisctl: „\(cmd)“ ist noch nicht umgesetzt\n".utf8))
+    FileHandle.standardError.write(Data((tr(format: "axisctl: “%@” is not implemented yet", cmd) + "\n").utf8))
     exit(2)
 }
 _ = httpsOnly

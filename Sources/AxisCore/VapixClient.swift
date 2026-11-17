@@ -4,54 +4,54 @@ import Foundation
 import Network
 import os
 
-// VAPIX-Zugriff auf ein einzelnes Gerät. Vorlage: axis_ip_tool_linux/internal/axis/vapix.go
-// (gleiche Endpunkte, gleiche Rückfälle für alte Firmware, gleiche Fehlerbedeutungen).
+// VAPIX access to a single device. Reference: axis_ip_tool_linux/internal/axis/vapix.go
+// (same endpoints, same fallbacks for old firmware, same error semantics).
 
-/// Fehler beim Zugriff auf ein Gerät.
+/// Errors when accessing a device.
 public enum VapixError: Error, LocalizedError, Equatable, Sendable {
-    /// Zugangsdaten fehlen oder sind falsch
+    /// Credentials missing or wrong
     case auth
-    /// angemeldet, aber ohne Administratorrechte
+    /// Logged in, but without administrator rights
     case forbidden
-    /// Anmeldung unmöglich: Gerät ist im Werkszustand (zählt auch als Anmeldefehler)
+    /// Login impossible: the device is in factory state (also counts as a login error)
     case noUser
-    /// Erstpasswort unmöglich: Gerät hat schon einen Benutzer
+    /// Initial password impossible: the device already has a user
     case hasUser
-    /// Firmware kennt die (neue) API nicht
+    /// The firmware does not know the (new) API
     case notSupported
-    /// „Nur HTTPS“ ist eingeschaltet, das Gerät spricht aber kein HTTPS
+    /// “HTTPS only” is on, but the device does not speak HTTPS
     case noHTTPS
-    /// JSON-API meldet einen Fehler
+    /// The JSON API reports an error
     case api(method: String, message: String, code: Int)
     case http(status: Int, path: String)
     case invalidResponse(String)
     case failed(String)
 
-    /// Anmeldung fehlt, ist falsch oder reicht nicht – „neu anmelden“ anbieten.
+    /// Login missing, wrong or insufficient – offer “log in again”.
     public var isAuth: Bool { self == .auth || self == .forbidden || self == .noUser }
 
     public var errorDescription: String? {
         switch self {
-        case .auth: "Benutzername oder Passwort falsch"
-        case .forbidden: "Benutzername oder Passwort falsch (keine Admin-Rechte)"
-        case .noUser: "Benutzername oder Passwort falsch: Gerät hat noch keinen Benutzer – zuerst ein Passwort setzen"
-        case .hasUser: "Gerät hat bereits einen Benutzer – Passwort nur mit Anmeldung (Weboberfläche) änderbar"
-        case .notSupported: "von der Firmware nicht unterstützt"
-        case .noHTTPS: "Gerät ist nicht per HTTPS erreichbar (Einstellung „Nur HTTPS“)"
-        case let .api(method, message, code): "\(method): \(message) (Code \(code))"
-        case let .http(status, path): "HTTP \(status) von \(path)"
-        case let .invalidResponse(what): "\(what): ungültige Antwort"
+        case .auth: tr("Wrong user name or password")
+        case .forbidden: tr("Wrong user name or password (no administrator rights)")
+        case .noUser: tr("Wrong user name or password: the device has no user yet – set a password first")
+        case .hasUser: tr("The device already has a user – the password can only be changed after logging in (web interface)")
+        case .notSupported: tr("Not supported by the firmware")
+        case .noHTTPS: tr("The device is not reachable via HTTPS (setting “HTTPS only”)")
+        case let .api(method, message, code): tr(format: "%@: %@ (code %d)", method, message, code)
+        case let .http(status, path): tr(format: "HTTP %d from %@", status, path)
+        case let .invalidResponse(what): tr(format: "%@: invalid response", what)
         case let .failed(message): message
         }
     }
 }
 
-/// Spricht VAPIX mit einem Gerät – per HTTPS, wenn das Gerät es anbietet, sonst (außer bei
-/// „Nur HTTPS“) per HTTP. Selbst ausgestellte Zertifikate werden ohne Prüfung akzeptiert
-/// und nicht gemerkt: verschlüsselt, aber kein Schutz gegen einen aktiven Angreifer.
+/// Speaks VAPIX with one device – via HTTPS if the device offers it, otherwise (unless
+/// “HTTPS only”) via HTTP. Self-signed certificates are accepted without verification and
+/// not pinned: encrypted, but no protection against an active attacker.
 public actor VapixClient {
     public nonisolated let host: String
-    /// HTTP-Port
+    /// HTTP port
     public nonisolated let port: Int
     public nonisolated let user: String
     private let password: String
@@ -62,7 +62,7 @@ public actor VapixClient {
     private var secure = false
     private var challenge: AuthChallenge?
 
-    /// `user` darf leer sein (nur offene Endpunkte). `httpsPort` nur für Tests ändern.
+    /// `user` may be empty (open endpoints only). Change `httpsPort` only in tests.
     public init(host: String, port: Int = 80, user: String = "", password: String = "",
                 httpsOnly: Bool = false, httpsPort: Int = 443) {
         self.host = host
@@ -73,16 +73,16 @@ public actor VapixClient {
         self.httpsPort = httpsPort
     }
 
-    /// Spricht der Client verschlüsselt (HTTPS) mit dem Gerät?
+    /// Does the client talk to the device encrypted (HTTPS)?
     public func isSecure() async -> Bool {
         (try? await baseURL()) != nil && secure
     }
 
     // MARK: - Info
 
-    /// Liest Modell, Seriennummer und Firmware. Ohne Zugangsdaten nur die frei lesbaren
-    /// Eigenschaften; neuere Firmware sperrt diese, sobald ein Benutzer angelegt ist – dann
-    /// wird mit Anmeldung gelesen (ggf. über param.cgi).
+    /// Reads model, serial number and firmware. Without credentials only the unrestricted
+    /// properties; newer firmware locks these once a user exists – then they are read with
+    /// a login (via param.cgi if necessary).
     public func basicInfo() async throws -> AxisDevice {
         struct Info: Decodable { var propertyList: [String: String]? }
         var info: Info?
@@ -109,10 +109,10 @@ public actor VapixClient {
                           firmware: p["Properties.Firmware.Version"] ?? "", online: true)
     }
 
-    /// Gerät im Werkszustand (noch kein Benutzer angelegt)?
+    /// Is the device in factory state (no user created yet)?
     public func needsInitialUser() async throws -> Bool {
-        // systemready.cgi meldet den Werkszustand ausdrücklich und braucht keine Anmeldung.
-        // Wichtig: AXIS OS 11 beantwortet pwdgrp.cgi auch im Werkszustand mit 401.
+        // systemready.cgi reports the factory state explicitly and needs no login.
+        // Important: AXIS OS 11 answers pwdgrp.cgi with 401 even in factory state.
         struct Ready: Decodable { var needsetup: String? }
         if let r = try? await jsonCall("systemready.cgi", "systemready", params: ["timeout": 5],
                                        auth: false, as: Ready.self),
@@ -120,7 +120,7 @@ public actor VapixClient {
             return ns == "yes"
         }
         try Task.checkCancellation()
-        // Ältere Firmware: Heuristik wie in der AXIS IP Utility (pwdgrp.cgi ohne Anmeldung offen)
+        // Older firmware: heuristic as in AXIS IP Utility (pwdgrp.cgi open without login)
         do {
             return try await request("GET", "/axis-cgi/pwdgrp.cgi?action=get", auth: false).status == 200
         } catch let e as VapixError where e.isAuth {
@@ -128,8 +128,8 @@ public actor VapixClient {
         }
     }
 
-    /// Prüft die Zugangsdaten (Administrator). pwdgrp.cgi verlangt immer eine Admin-Anmeldung –
-    /// anders als param.cgi/basicdeviceinfo.cgi, die anonym auch mit falschem Passwort antworten.
+    /// Checks the credentials (administrator). pwdgrp.cgi always requires an admin login –
+    /// unlike param.cgi/basicdeviceinfo.cgi, which may answer anonymously even with a wrong password.
     public func checkLogin() async throws {
         guard !user.isEmpty else { throw VapixError.auth }
         let status: Int
@@ -140,20 +140,20 @@ public actor VapixClient {
                 status = try await request("GET", "/axis-cgi/param.cgi?action=list&group=Brand", auth: true).status
             }
         } catch let e as VapixError where e.isAuth {
-            // Abgelehnt – liegt es am Passwort oder am Werkszustand?
+            // Rejected – because of the password or because of factory state?
             let anon = VapixClient(host: host, port: port, httpsOnly: httpsOnly, httpsPort: httpsPort)
             if (try? await anon.needsInitialUser()) == true { throw VapixError.noUser }
             throw e
         }
         if challenge == nil && status == 200 {
-            // Ohne Anmeldung beantwortet → Werkszustand, Zugangsdaten nicht prüfbar
+            // Answered without login → factory state, credentials cannot be checked
             throw VapixError.noUser
         }
     }
 
-    // MARK: - Benutzer
+    // MARK: - Users
 
-    /// Legt den ersten Administrator an (Werkszustand).
+    /// Creates the first administrator (factory state).
     public func createInitialUser(_ newUser: String, password newPassword: String) async throws {
         let form = formBody([("action", "add"), ("user", newUser), ("pwd", newPassword),
                                ("grp", newUser == "root" ? "root" : "users"),
@@ -166,16 +166,16 @@ public actor VapixClient {
             throw VapixError.hasUser
         }
         guard containsError(data) else { return }
-        // Ältere Firmware: root existiert schon ohne Passwort → update
+        // Older firmware: root already exists without a password → update
         let update = formBody([("action", "update"), ("user", newUser), ("pwd", newPassword)])
         let res = try await request("POST", "/axis-cgi/pwdgrp.cgi", body: update, contentType: formType,
                                     auth: false).data
         if containsError(res) { throw VapixError.failed(text(res)) }
     }
 
-    // MARK: - Netzwerk
+    // MARK: - Network
 
-    /// Liest die aktuelle Netzwerkkonfiguration.
+    /// Reads the current network configuration.
     public func network() async throws -> NetworkConfig {
         struct Addr: Decodable { var address: String?; var prefixLength: Int? }
         struct IPv4: Decodable {
@@ -224,8 +224,8 @@ public actor VapixClient {
         return cfg
     }
 
-    /// Schreibt die Konfiguration. Die IP kommt zuletzt, weil das Gerät danach unter der
-    /// alten Adresse evtl. nicht mehr antwortet.
+    /// Writes the configuration. The IP comes last because the device may no longer answer
+    /// at the old address afterwards.
     public func setNetwork(_ cfg: NetworkConfig) async throws {
         try cfg.validate()
         if cfg.legacy { return try await setNetworkLegacy(cfg) }
@@ -244,8 +244,8 @@ public actor VapixClient {
         } catch where Self.isDisconnect(error) {}
     }
 
-    /// Setzt den Hostnamen und prüft, ob das Gerät ihn übernommen hat. Einige AXIS-OS-9-
-    /// Versionen kennen setHostnameConfiguration nicht oder ignorieren es → param.cgi.
+    /// Sets the host name and checks that the device applied it. Some AXIS OS 9 versions
+    /// do not know setHostnameConfiguration or ignore it → param.cgi.
     private func setHostname(_ cfg: NetworkConfig) async throws {
         var jsonError: Error?
         do {
@@ -261,14 +261,14 @@ public actor VapixClient {
         do {
             try await setHostnameParam(cfg)
         } catch {
-            throw VapixError.failed("Hostname: \((jsonError ?? error).localizedDescription)")
+            throw VapixError.failed(tr(format: "Host name: %@", (jsonError ?? error).localizedDescription))
         }
         if !(await hostnameApplied(cfg)) {
-            throw VapixError.failed("Gerät hat den Hostnamen „\(cfg.hostname)“ nicht übernommen")
+            throw VapixError.failed(tr(format: "The device did not apply the host name “%@”", cfg.hostname))
         }
     }
 
-    /// Liest den Hostnamen zurück (nicht lesbar = als übernommen werten).
+    /// Reads the host name back (not readable = treat as applied).
     private func hostnameApplied(_ cfg: NetworkConfig) async -> Bool {
         if cfg.hostnameFromDHCP { return true }
         guard let got = try? await network() else { return true }
@@ -297,14 +297,14 @@ public actor VapixClient {
     }
 
     private func setNetworkLegacy(_ cfg: NetworkConfig) async throws {
-        // Hostname zuerst und einzeln, damit er geprüft werden kann, bevor sich die IP ändert
+        // Host name first and separately so it can be checked before the IP changes
         do {
             try await setHostnameParam(cfg)
         } catch {
-            throw VapixError.failed("Hostname: \(error.localizedDescription)")
+            throw VapixError.failed(tr(format: "Host name: %@", error.localizedDescription))
         }
         if !(await hostnameApplied(cfg)) {
-            throw VapixError.failed("Gerät hat den Hostnamen „\(cfg.hostname)“ nicht übernommen")
+            throw VapixError.failed(tr(format: "The device did not apply the host name “%@”", cfg.hostname))
         }
         var q = [("Network.Resolver.ObtainFromDHCP", yesNo(cfg.dnsFromDHCP)),
                  ("Network.BootProto", cfg.dhcp ? "dhcp" : "none"),
@@ -320,9 +320,9 @@ public actor VapixClient {
         } catch where Self.isDisconnect(error) {}
     }
 
-    // MARK: - Zeit
+    // MARK: - Time
 
-    /// Setzt Zeitzone (IANA, z. B. „Europe/Vienna“) und/oder die aktuelle Uhrzeit.
+    /// Sets the time zone (IANA, e.g. “Europe/Vienna”) and/or the current time.
     public func setTime(timeZone: String? = nil, syncNow: Bool = false) async throws {
         if let tz = timeZone, !tz.isEmpty {
             try await jsonCall("time.cgi", "setTimeZone", params: ["timeZone": tz], auth: true)
@@ -333,7 +333,7 @@ public actor VapixClient {
         iso.timeZone = TimeZone(identifier: "UTC")
         do {
             try await jsonCall("time.cgi", "setDateTime", params: ["dateTime": iso.string(from: now)], auth: true)
-        } catch VapixError.notSupported { // ältere Firmware
+        } catch VapixError.notSupported { // older firmware
             var cal = Calendar(identifier: .gregorian)
             cal.timeZone = TimeZone(identifier: "UTC")!
             let c = cal.dateComponents([.year, .month, .day, .hour, .minute, .second], from: now)
@@ -344,7 +344,7 @@ public actor VapixClient {
 
     // MARK: - NTP
 
-    /// Liest die NTP-Konfiguration.
+    /// Reads the NTP configuration.
     public func ntp() async throws -> NTPConfig {
         struct Client: Decodable {
             var enabled: Bool?
@@ -353,7 +353,7 @@ public actor VapixClient {
             var servers: [String]?
             var synced: Bool?
         }
-        // Je nach Firmware liegen die Felder direkt in „data“ oder unter „client“.
+        // Depending on the firmware the fields are directly in “data” or under “client”.
         struct Info: Decodable {
             var flat: Client
             var client: Client?
@@ -376,7 +376,7 @@ public actor VapixClient {
                          synced: c?.synced ?? d?.flat.synced)
     }
 
-    /// Schreibt die NTP-Konfiguration.
+    /// Writes the NTP configuration.
     public func setNTP(_ cfg: NTPConfig) async throws {
         try cfg.validate()
         if cfg.legacy { return try await setNTPLegacy(cfg) }
@@ -399,14 +399,14 @@ public actor VapixClient {
 
     private func setNTPLegacy(_ cfg: NTPConfig) async throws {
         var q = [("Time.SyncSource", cfg.enabled ? "NTP" : "None"), ("Time.ObtainFromDHCP", yesNo(cfg.fromDHCP))]
-        if let s = cfg.servers.first { q.append(("Time.NTP.Server", s)) } // alte Firmware kennt nur einen Server
+        if let s = cfg.servers.first { q.append(("Time.NTP.Server", s)) } // old firmware knows only one server
         try await paramUpdate(q)
     }
 
-    // MARK: - Vorschau
+    // MARK: - Preview
 
-    /// Holt ein JPEG-Standbild. `width > 0` fordert eine passende Auflösung an; lehnt das Gerät
-    /// sie ab, kommt die Standardauflösung.
+    /// Fetches a JPEG still image. `width > 0` requests a matching resolution; if the device
+    /// rejects it, the default resolution is used.
     public func snapshot(width: Int = 0) async throws -> Data {
         let path = "/axis-cgi/jpg/image.cgi"
         if width > 0 {
@@ -419,23 +419,23 @@ public actor VapixClient {
         }
         let d = try await request("GET", path, auth: true).data
         guard isJPEG(d) else {
-            throw VapixError.failed("Gerät lieferte kein Bild (Kamera deaktiviert oder kein Videokanal?)")
+            throw VapixError.failed(tr("The device returned no image (camera disabled or no video channel?)"))
         }
         return d
     }
 
-    // MARK: - Sonstiges
+    // MARK: - Other
 
-    /// Startet das Gerät neu.
+    /// Restarts the device.
     public func restart() async throws {
         do {
             _ = try await request("GET", "/axis-cgi/restart.cgi", auth: true)
         } catch where Self.isDisconnect(error) {}
     }
 
-    /// Werkseinstellungen (Benutzer, Passwörter, alle Einstellungen) und Neustart.
-    /// `keepNetwork` behält die IP-Einstellungen (factorydefault.cgi); sonst wird alles
-    /// zurückgesetzt (hardfactorydefault.cgi) – danach DHCP bzw. 192.168.0.90.
+    /// Factory defaults (users, passwords, all settings) and restart. `keepNetwork` keeps
+    /// the IP settings (factorydefault.cgi); otherwise everything is reset
+    /// (hardfactorydefault.cgi) – afterwards DHCP or 192.168.0.90.
     public func factoryReset(keepNetwork: Bool) async throws {
         let path = keepNetwork ? "/axis-cgi/factorydefault.cgi" : "/axis-cgi/hardfactorydefault.cgi"
         do {
@@ -445,7 +445,7 @@ public actor VapixClient {
 
     // MARK: - HTTP
 
-    /// Wählt beim ersten Aufruf das Protokoll.
+    /// Chooses the protocol on the first call.
     private func baseURL() async throws -> String {
         if let base { return base }
         let h = host.contains(":") ? "[\(host)]" : host
@@ -466,7 +466,7 @@ public actor VapixClient {
     private func request(_ method: String, _ path: String, body: Data? = nil, contentType: String? = nil,
                          auth: Bool) async throws -> (status: Int, data: Data) {
         let base = try await baseURL()
-        guard let url = URL(string: base + path) else { throw VapixError.failed("ungültige Adresse \(base + path)") }
+        guard let url = URL(string: base + path) else { throw VapixError.failed(tr(format: "Invalid address %@", base + path)) }
 
         func send(_ authorization: String?) async throws -> (Data, HTTPURLResponse) {
             var req = URLRequest(url: url, timeoutInterval: 8)
@@ -522,7 +522,7 @@ public actor VapixClient {
         return env.data
     }
 
-    /// Liest param.cgi-Gruppen; Schlüssel ohne „root.“-Präfix.
+    /// Reads param.cgi groups; keys without the “root.” prefix.
     private func params(_ groups: String) async throws -> [String: String] {
         let data = try await request("GET", "/axis-cgi/param.cgi?action=list&group=" + percentEncode(groups),
                                      auth: true).data
@@ -535,7 +535,7 @@ public actor VapixClient {
         if containsError(data) { throw VapixError.failed(text(data)) }
     }
 
-    /// Verbindung während eines Neustarts/Adresswechsels abgerissen – gilt als Erfolg.
+    /// Connection dropped during a restart/address change – counts as success.
     static func isDisconnect(_ error: Error) -> Bool {
         guard let e = error as? URLError else { return false }
         return [.timedOut, .networkConnectionLost].contains(e.code)
@@ -544,11 +544,11 @@ public actor VapixClient {
     struct Empty: Decodable {}
 }
 
-// MARK: - Hilfsfunktionen
+// MARK: - Helpers
 
 private let formType = "application/x-www-form-urlencoded"
 
-/// Antwort der JSON-APIs: `{"data": …}` oder `{"error": {"code": …, "message": …}}`
+/// Response of the JSON APIs: `{"data": …}` or `{"error": {"code": …, "message": …}}`
 private struct JSONEnvelope<T: Decodable>: Decodable {
     struct APIError: Decodable { var code: Int?; var message: String? }
     var data: T?
@@ -562,7 +562,7 @@ private func containsError(_ d: Data) -> Bool { text(d).lowercased().contains("e
 
 func isJPEG(_ d: Data) -> Bool { d.count > 3 && d[d.startIndex] == 0xFF && d[d.startIndex + 1] == 0xD8 }
 
-/// param.cgi-Liste („root.Brand.Brand=AXIS“ je Zeile) → Schlüssel ohne „root.“.
+/// param.cgi list (“root.Brand.Brand=AXIS” per line) → keys without “root.”.
 func parseParamList(_ s: String) -> [String: String] {
     var p: [String: String] = [:]
     for line in s.split(whereSeparator: \.isNewline) {
@@ -580,7 +580,7 @@ func percentEncode(_ s: String) -> String {
     s.addingPercentEncoding(withAllowedCharacters: unreserved) ?? s
 }
 
-/// Formular-/Query-Kodierung in der angegebenen Reihenfolge.
+/// Form/query encoding in the given order.
 func formEncode(_ pairs: [(String, String)]) -> String {
     pairs.map { "\(percentEncode($0.0))=\(percentEncode($0.1))" }.joined(separator: "&")
 }
@@ -591,8 +591,8 @@ private func formBody(_ pairs: [(String, String)]) -> Data {
 
 // MARK: - URLSession
 
-/// Gemeinsame Sitzung für alle Geräte: kein Proxy (Kameras sind lokal), keine Cookies,
-/// kein Zwischenspeicher, keine gespeicherten Zugangsdaten. Zertifikate werden akzeptiert.
+/// Shared session for all devices: no proxy (cameras are local), no cookies, no cache,
+/// no stored credentials. Certificates are accepted.
 enum VapixSession {
     static let shared: URLSession = {
         let cfg = URLSessionConfiguration.ephemeral
@@ -613,15 +613,15 @@ enum VapixSession {
             if space.authenticationMethod == NSURLAuthenticationMethodServerTrust, let trust = space.serverTrust {
                 return (.useCredential, URLCredential(trust: trust))
             }
-            // 401 nicht selbst beantworten – das erledigt VapixClient mit eigener Digest-Auth
+            // Do not answer 401 here – VapixClient does that with its own digest auth
             return (.performDefaultHandling, nil)
         }
     }
 }
 
-// MARK: - HTTPS-Erkennung
+// MARK: - HTTPS detection
 
-/// Prüft per TLS-Handshake, ob ein Gerät HTTPS spricht; Ergebnis 2 Minuten gemerkt.
+/// Checks via TLS handshake whether a device speaks HTTPS; the result is cached for 2 minutes.
 enum HTTPSProbe {
     private static let ttl: TimeInterval = 120
     private static let cache = OSAllocatedUnfairLock(initialState: [String: (https: Bool, at: Date)]())
@@ -632,7 +632,7 @@ enum HTTPSProbe {
             return e.https
         }
         let ok = await handshake(host: host, port: port, timeout: 3)
-        if Task.isCancelled { return false } // abgebrochen – nichts merken
+        if Task.isCancelled { return false } // cancelled – do not cache
         cache.withLock { $0[key] = (ok, Date()) }
         return ok
     }
@@ -660,7 +660,7 @@ enum HTTPSProbe {
                 conn.stateUpdateHandler = { state in
                     switch state {
                     case .ready: finish(true)
-                    // .waiting = z. B. Verbindung abgelehnt; nicht auf Wiederholung warten
+                    // .waiting = e.g. connection refused; do not wait for a retry
                     case .failed, .cancelled, .waiting: finish(false)
                     default: break
                     }

@@ -3,7 +3,12 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
-	<string>de</string>
+	<string>en</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>de</string>
+	</array>
 	<key>CFBundleExecutable</key>
 	<string>AxisIPTool</string>
 	<key>CFBundleIdentifier</key>
@@ -29,7 +34,7 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Axis IP Tool sucht Axis-Kameras im lokalen Netzwerk und konfiguriert sie.</string>
+	<string>Axis IP Tool finds Axis cameras on the local network and configures them.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_axis-video._tcp</string>

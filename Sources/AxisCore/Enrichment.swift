@@ -2,15 +2,14 @@
 
 import Foundation
 
-// Anreicherung eines gefundenen Geräts: Modell/Firmware/Seriennummer, Werkszustand,
-// gesperrte Geräteinfos und Protokoll (HTTPS/HTTP). Ohne Zugangsdaten.
-// Vorlage: axis_ip_tool_linux/internal/axis/discovery.go (enrich, emit)
+// Enrichment of a discovered device: model/firmware/serial number, factory state, locked
+// device information and protocol (HTTPS/HTTP). Without credentials.
+// Reference: axis_ip_tool_linux/internal/axis/discovery.go (enrich, emit)
 
 public enum Enrichment {
-    /// Fragt das Gerät ab und liefert ein Teilergebnis zum Zusammenführen (`AxisDevice.merge`).
-    /// Auch bei Zeitüberschreitung oder unerreichbarem Gerät kommt ein Ergebnis mit
-    /// `enriched = true` (dann ohne Zustandsangaben); `nil` nur, wenn die Suche selbst
-    /// abgebrochen wurde.
+    /// Queries the device and returns a partial result to merge (`AxisDevice.merge`).
+    /// Even on timeout or for an unreachable device there is a result with `enriched = true`
+    /// (then without state); `nil` only if discovery itself was cancelled.
     public static func enrich(_ dev: AxisDevice, httpsOnly: Bool = false, httpsPort: Int = 443,
                               timeout: Duration = .seconds(6)) async -> AxisDevice? {
         let result = await withTaskGroup(of: Outcome.self, returning: AxisDevice?.self) { group in
@@ -19,7 +18,7 @@ public enum Enrichment {
                 try? await Task.sleep(for: timeout)
                 return .timeout
             }
-            // Nach Ablauf der Zeit die Abfrage abbrechen – sie liefert dann, was sie hat.
+            // When the time is up, cancel the query – it then returns what it has.
             for await outcome in group {
                 group.cancelAll()
                 if case let .done(upd) = outcome { return upd }
@@ -47,7 +46,7 @@ public enum Enrichment {
         } catch {
             infoError = error as? VapixError ?? .failed(error.localizedDescription)
         }
-        // Gesperrt = Geräteinfos verlangen eine Anmeldung (neuere Firmware nach Einrichtung)
+        // Locked = device information requires a login (newer firmware after setup)
         let locked = infoError?.isAuth == true
         if infoError == nil || locked { upd.locked = locked }
         var reachable = infoError == nil || locked
@@ -55,8 +54,8 @@ public enum Enrichment {
             upd.needsSetup = needs
             reachable = true
         }
-        // Protokoll nur melden, wenn das Gerät unter dieser Adresse geantwortet hat
-        // (sonst erschiene z. B. eine tote Link-Local-Adresse als „HTTP“).
+        // Only report the protocol if the device answered at this address
+        // (otherwise e.g. a dead link-local address would show up as “HTTP”).
         let secure = await c.isSecure()
         if reachable || secure {
             upd.https = secure
@@ -67,14 +66,14 @@ public enum Enrichment {
     }
 }
 
-/// Drosselt die Anreicherung: je Adresse (IP:Port) höchstens einmal pro `interval`.
+/// Throttles enrichment: at most once per `interval` per address (IP:port).
 public struct EnrichThrottle: Sendable {
     public var interval: TimeInterval
     private var last: [String: Date] = [:]
 
     public init(interval: TimeInterval = 30) { self.interval = interval }
 
-    /// `true`, wenn das Gerät jetzt abgefragt werden soll (merkt sich dann den Zeitpunkt).
+    /// `true` if the device should be queried now (then remembers the time).
     public mutating func due(_ dev: AxisDevice, now: Date = Date()) -> Bool {
         let ep = dev.endpoint
         guard !ep.isEmpty else { return false }

@@ -4,7 +4,7 @@ import Testing
 @testable import AxisCore
 
 @Suite struct DigestAuthTests {
-    // Beispiel aus RFC 7616, Abschnitt 3.9.1
+    // Example from RFC 7616, section 3.9.1
     private func rfcChallenge(_ algorithm: String) -> AuthChallenge {
         var c = AuthChallenge(scheme: "digest")
         c.realm = "http-auth@example.org"
@@ -24,12 +24,12 @@ import Testing
         #expect(h.contains(#"response="\#(response)""#), "\(h)")
         #expect(h.contains("nc=00000001") && h.contains("qop=auth") && h.contains("algorithm=\(algorithm)"))
         #expect(h.contains(#"opaque="FQhe/qaU925kfnzjCev0ciny7QMkPqMAFRtzCUYo5tdS""#))
-        // nächste Anfrage mit derselben Nonce zählt hoch
+        // the next request with the same nonce counts up
         #expect(c.authorization(method: "GET", uri: "/", user: "u", password: "p").contains("nc=00000002"))
     }
 
-    /// URLSession fasst mehrere WWW-Authenticate-Header zu einem zusammen.
-    @Test func zusammengefassteHeader() throws {
+    /// URLSession combines several WWW-Authenticate headers into one.
+    @Test func combinedHeaders() throws {
         let combined = #"Basic realm="AXIS_ACCC8E", Digest realm="AXIS_ACCC8E", nonce="a,b", algorithm=MD5, qop="auth", Digest realm="AXIS_ACCC8E", nonce="xyz", algorithm=SHA-256, qop="auth""#
         let all = AuthChallenge.parse(combined)
         #expect(all.map(\.scheme) == ["basic", "digest", "digest"])
@@ -38,10 +38,10 @@ import Testing
         #expect(best.algorithm == "SHA-256" && best.nonce == "xyz" && best.qop == "auth")
     }
 
-    @Test func digestVorBasic() throws {
+    @Test func digestBeforeBasic() throws {
         let best = try #require(AuthChallenge.best(from: [#"Basic realm="x""#, #"Digest realm="x", nonce="n""#]))
         #expect(best.scheme == "digest" && best.algorithm.isEmpty)
-        // ohne qop: Antwort nach RFC 2069
+        // without qop: response as in RFC 2069
         var c = best
         #expect(!c.authorization(method: "GET", uri: "/", user: "u", password: "p").contains("qop="))
     }
