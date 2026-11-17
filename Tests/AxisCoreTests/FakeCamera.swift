@@ -4,6 +4,7 @@
 import CryptoKit
 import Foundation
 import Network
+@testable import AxisCore
 
 /// Simulates the required VAPIX endpoints incl. digest auth as a local HTTP server.
 final class FakeCamera: @unchecked Sendable {
@@ -38,7 +39,8 @@ final class FakeCamera: @unchecked Sendable {
     }
 
     /// `tls`: HTTPS with a self-signed certificate, like the cameras.
-    static func start(tls: Bool = false) async throws -> FakeCamera {
+    /// `bonjour`: listen on all interfaces and announce this service name as `_axis-video._tcp`.
+    static func start(tls: Bool = false, bonjour: String? = nil) async throws -> FakeCamera {
         let cam = FakeCamera()
         let params: NWParameters
         if tls {
@@ -49,8 +51,17 @@ final class FakeCamera: @unchecked Sendable {
         } else {
             params = .tcp
         }
-        params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        if bonjour == nil {
+            params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        }
         let l = try NWListener(using: params)
+        if let bonjour {
+            // Like real devices: the TXT record carries the same MAC as the service name
+            let mac = normMAC(bonjour).enumerated()
+                .map { $0.offset > 0 && $0.offset % 2 == 0 ? ":\($0.element)" : "\($0.element)" }.joined()
+            let txt = NWTXTRecord(["macaddress": mac])
+            l.service = NWListener.Service(name: bonjour, type: "_axis-video._tcp", domain: nil, txtRecord: txt)
+        }
         cam.listener = l
         l.newConnectionHandler = { conn in
             conn.start(queue: .global())
@@ -194,7 +205,8 @@ final class FakeCamera: @unchecked Sendable {
         // AXIS OS 11: pwdgrp.cgi?action=get requires a login even in factory state,
         // creating a user via POST works without.
         let pwdgrpOpen = r.path == "/axis-cgi/pwdgrp.cgi" && users.isEmpty && (legacy || r.method == "POST")
-        let open = (r.path == "/axis-cgi/basicdeviceinfo.cgi" && !locked) || pwdgrpOpen
+        // The UPnP device description is always public
+        let open = (r.path == "/axis-cgi/basicdeviceinfo.cgi" && !locked) || pwdgrpOpen || r.path == "/rootdesc1.xml"
         if !open && !authorized(r) {
             let alg = sha256 ? "SHA-256" : "MD5"
             return (401, [("WWW-Authenticate", #"Basic realm="\#(Self.realm)""#),
@@ -249,6 +261,15 @@ final class FakeCamera: @unchecked Sendable {
                 return text("OK")
             }
             return text("root.Brand.Brand=AXIS\n")
+        case "/rootdesc1.xml":
+            return text("""
+                <?xml version="1.0"?>
+                <root xmlns="urn:schemas-upnp-org:device-1-0">
+                  <device><friendlyName>AXIS M3045-V - ACCC8E112233</friendlyName><modelName>AXIS M3045-V</modelName>
+                    <serialNumber>ACCC8E112233</serialNumber><presentationURL>http://127.0.0.1:\(port)/</presentationURL>
+                  </device>
+                </root>
+                """)
         case "/axis-cgi/time.cgi":
             return text(#"{"error":{"code":2002,"message":"Invalid time zone"}}"#)
         default:

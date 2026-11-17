@@ -62,6 +62,12 @@ let germanTable: [String: String] = [
     "The device returned no image (camera disabled or no video channel?)":
         "Gerät lieferte kein Bild (Kamera deaktiviert oder kein Videokanal?)",
 
+    // Discovery
+    "Local network access denied – allow it in System Settings › Privacy & Security › Local Network":
+        "Zugriff aufs lokale Netzwerk verweigert – in Systemeinstellungen › Datenschutz & Sicherheit › Lokales Netzwerk erlauben",
+    "Bonjour/mDNS not available: %@": "Bonjour/mDNS nicht verfügbar: %@",
+    "SSDP: %@": "SSDP: %@",
+
     // Configuration errors
     "Invalid IP address “%@”": "Ungültige IP-Adresse „%@“",
     "Invalid prefix /%d": "Ungültiges Präfix /%d",

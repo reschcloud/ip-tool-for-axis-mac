@@ -70,6 +70,7 @@ public struct AxisDevice: Sendable, Hashable {
         hostnameSet = hostnameSet || u.hostnameSet
         set(&model, u.model)
         set(&firmware, u.firmware)
+        if source.isEmpty { source = u.source } // how the device was found first
         if let ns = u.needsSetup, sameAddr {
             needsSetup = ns
             if ns { // factory state: no users, hence no valid login either

@@ -44,7 +44,14 @@ make cli         # axisctl only (builds without Xcode, too)
   serial number, otherwise IP), `Version`, `VapixClient` (actor; all VAPIX calls as in Linux
   `vapix.go` incl. param.cgi fallbacks, `VapixError.isAuth` = “log in again”), `DigestAuth`
   (MD5/SHA-256, CryptoKit), `NetworkConfig`/`NTPConfig` (+ `validate()`, mask helpers),
-  `Enrichment` + `EnrichThrottle`, `Localization`.
+  `Enrichment` + `EnrichThrottle`, `Discovery` (`Discovery.events(opts)` → `AsyncStream` of
+  `.device`/`.warning`; Bonjour + SSDP + enrichment; ending the stream cancels everything),
+  `Localization`.
+- Discovery details: Bonjour via `NWBrowser` (both service types, removal → offline), resolved
+  with `dns_sd` (`DNSServiceResolve` + `DNSServiceGetAddrInfo`, IPv4, loopback ignored) to get
+  the mDNS host name. SSDP via a plain BSD UDP socket (Network.framework cannot receive the
+  unicast replies to a multicast M-SEARCH); SSDP target and listen time are options so tests
+  run on loopback. TXT `macaddress` takes precedence over the MAC in the service name.
 - **Localization:** UI text is English in the code and goes through `tr("…")` /
   `tr(format: "… %@", x)`; German lives in `germanTable` in `Localization.swift`. The table is in
   code, not in a resource bundle, because `axisctl` is a single binary without a bundle. Language
@@ -63,14 +70,21 @@ make cli         # axisctl only (builds without Xcode, too)
   (port of Linux `fakeCamera`, plus SHA-256 and hang modes). The HTTPS test uses
   `Fixtures/fake-camera.p12` (self-signed, password “test”, imported in memory only → macOS 15+).
   Pass `httpsPort: 1` in tests (closed → HTTP); tests run in parallel. Compare statuses as
-  `DeviceStatus` cases, never as text.
+  `DeviceStatus` cases, never as text. `FakeSSDPResponder` answers M-SEARCH on loopback.
+- Real Bonjour tests only run with `AXIS_NETWORK_TESTS=1 swift test --scratch-path …` (need
+  local network access; macOS may ask for VS Code/Terminal). They check browse + resolve only:
+  with the macOS firewall on, the fake camera is not reachable via the LAN address (loopback
+  is exempt). Fake cameras on Bonjour must use distinct serials in their service names.
 
 ## Status
 
 - Steps 1–3 of SPEC.md §8 done: package skeleton, Makefile, models + registry; `VapixClient`
   with digest + fake camera tests (all Go tests from `vapix_test.go`, RFC 7616 vectors, HTTPS);
   enrichment (6 s limit, partial result on timeout, `nil` only if discovery was cancelled) and
-  throttling (30 s per IP:port). Switched to English with German translation. 36 tests green.
-- Nothing has been tried against a real camera yet.
-- Next step per SPEC.md §8: 4. Bonjour, then SSDP (`DiscoveryService`); reference: Linux
-  `discovery.go`.
+  throttling (30 s per IP:port). Switched to English with German translation.
+- Step 4 done: `Discovery` (Bonjour + SSDP + enrichment). 41 tests green (2 network tests
+  opt-in, also green). `AxisDevice.merge` now keeps the first `source` (Linux ignores it).
+- Nothing has been tried against a real camera yet. On the home network neither SSDP nor
+  Bonjour got any response (also not with python/dns-sd) – check SSDP replies vs. the macOS
+  firewall next to real devices.
+- Next step per SPEC.md §8: 5. `axisctl list` and `info` – early test with real cameras.
