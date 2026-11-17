@@ -1,0 +1,50 @@
+# CLAUDE.md – Axis IP Tool für macOS
+
+Native macOS-App (SwiftUI) + CLI `axisctl` zum Finden und Grundkonfigurieren von Axis-Kameras
+(Vorbild: AXIS IP Utility). Vollständige Spezifikation: **SPEC.md** (Quelle: Claude-Doc
+„Axis IP Tool für macOS – Spezifikation“, https://claude.ai/artifact/SiKoo61kDBVppNYVKg91FD).
+Sprache für UI-Texte, Kommentare und Commit-Messages: **Deutsch**.
+
+## Referenz: Linux-Variante
+
+`../axis_ip_tool_linux` (Go, GTK) ist funktional das Vorbild. Keine gemeinsame Codebasis, aber
+gleiches Verhalten. Bei Unklarheiten zuerst dort nachsehen: `CLAUDE.md` (Fallstricke!),
+`internal/axis/*.go` (VAPIX, Suche, Registry, Mehrfachkonfiguration) und die Go-Tests als
+Vorlage für Swift-Tests.
+
+## Befehle
+
+```sh
+make             # App + CLI (Universal) -> build/
+make test        # swift test
+make run         # App bauen und starten
+make cli         # nur axisctl (baut auch ohne Xcode)
+./build/axisctl version
+```
+
+- **Xcode ist nötig** für App und Tests: Die Command Line Tools (Swift 6.4, SDK 27) enthalten die
+  Makro-Plugins für SwiftUI (`@State`) und Swift Testing (`@Test`) nicht bzw. binden sie nicht ein.
+  Nach der Installation: `sudo xcode-select -s /Applications/Xcode.app`. `axisctl` baut auch mit
+  den Command Line Tools. Es gibt bewusst kein `.xcodeproj` – Xcode öffnet `Package.swift` direkt.
+- **Build-Ordner liegt außerhalb des Repos** (`~/Library/Caches/axis_ip_tool_macos/build`, im
+  Makefile `SCRATCH`). Das Repo liegt in Nextcloud; dessen File Provider setzt erweiterte
+  Attribute, an denen `codesign` scheitert („resource fork, Finder information, or similar
+  detritus not allowed“). Direkte Aufrufe daher immer mit `--scratch-path`, nie nacktes
+  `swift build` (legt `.build/` im Nextcloud-Ordner an).
+
+## Architektur
+
+- `Sources/AxisCore` – alles Geräte-Spezifische, ohne UI. Bisher: `AxisDevice` (Modell, Merge,
+  Status), `DeviceRegistry` (Zusammenführen; Schlüssel = Seriennummer, sonst IP), `Version`.
+- `Sources/AxisIPTool` – SwiftUI-App, wird vom Makefile mit `Resources/Info.plist` zum Bundle
+  `Axis IP Tool.app` gepackt (Bundle-ID `io.github.reschcloud.AxisIpTool`).
+- `Sources/axisctl` – CLI, Unterbefehle wie Linux.
+- `Tests/AxisCoreTests` – Swift Testing.
+
+## Stand
+
+- Schritt 1 der Reihenfolge aus SPEC.md §8 erledigt: Package-Gerüst, Makefile, Info.plist,
+  `AxisDevice` + `DeviceRegistry` (portiert inkl. Tests aus `registry_test.go`), App zeigt leere
+  Tabelle, `axisctl version`.
+- Tests und App-Build sind noch **nicht gelaufen** (Xcode fehlte); CLI-Build (Universal) geht.
+- Nächster Schritt: `VapixClient` mit eigener Digest-Auth (MD5/SHA-256) + Fake-Kamera-Tests.
