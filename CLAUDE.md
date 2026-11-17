@@ -4,6 +4,8 @@ Native macOS-App (SwiftUI) + CLI `axisctl` zum Finden und Grundkonfigurieren von
 (Vorbild: AXIS IP Utility). Vollständige Spezifikation: **SPEC.md** (Quelle: Claude-Doc
 „Axis IP Tool für macOS – Spezifikation“, https://claude.ai/artifact/SiKoo61kDBVppNYVKg91FD).
 Sprache für UI-Texte, Kommentare und Commit-Messages: **Deutsch**.
+Das Repo wird öffentlich: **keine absoluten oder persönlichen Pfade, Benutzer- oder Servernamen
+in versionierte Dateien.** Lokales gehört in `CLAUDE.local.md` (per `.gitignore` ausgeschlossen).
 
 ## Referenz: Linux-Variante
 
