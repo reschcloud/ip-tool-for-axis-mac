@@ -63,8 +63,19 @@ make cli         # axisctl only (builds without Xcode, too)
   URLSession never answers a 401 itself (`performDefaultHandling`); `VapixClient` does.
   URLSession combines several `WWW-Authenticate` headers into one → `AuthChallenge.parse`
   splits them.
-- `Sources/AxisIPTool` – SwiftUI app, packaged by the Makefile with `Resources/Info.plist` and
-  the `.lproj` folders as `Axis IP Tool.app` (bundle ID `io.github.reschcloud.AxisIpTool`).
+- `AxisCore/DeviceList.swift` – `@MainActor @Observable` model of the main window (no SwiftUI,
+  so it is testable): registry, selection (follows re-keying), discovery generation (results
+  of an older search are dropped), in-memory credentials, login flow (`requestLogin` →
+  `loginRequest` → `submitLogin`, wrong password reopens the dialog with the error, “use for
+  all” → `unlockOthers`), `refreshInfo` (locked info with known credentials), notices.
+  Ported from Linux `window.go`/`actions.go` (`withLogin`, `unlockOthers`, `loginInfo`).
+- `Sources/AxisIPTool` – SwiftUI app (views only): `DeviceListView` (sortable `Table`, IP
+  numeric by default, status/connection cells, context menu, double click = browser),
+  `LoginSheet`, settings (“Use HTTPS only”, UserDefaults). Packaged by the Makefile with
+  `Resources/Info.plist` and the `.lproj` folders as `Axis IP Tool.app` (bundle ID
+  `io.github.reschcloud.AxisIpTool`). Don't name types `Settings` (hides the SwiftUI scene).
+- Screenshots of the app window are not possible from Claude Code here (VS Code lacks the
+  screen recording permission) – ask the user to look.
 - `Sources/axisctl` – CLI, subcommands as on Linux (same flags, single dash). Thin: parsing,
   formatting and the `info` logic live in `AxisCore/CLISupport.swift` (`Arguments`,
   `parseDuration`, `parseHostPort`, `formatTable`/`formatFields`, `deviceTable`, `deviceInfo`,
@@ -98,4 +109,7 @@ make cli         # axisctl only (builds without Xcode, too)
 - **Still open: test `axisctl list`/`info` against the real cameras** (P3225-VE Mk II,
   Q2101-TE) – incl. whether SSDP replies get through the macOS firewall and whether the CLI
   needs local network permission for the terminal app.
-- Next step per SPEC.md §8: 6. SwiftUI table with status and login.
+- Step 6 done: SwiftUI table with live discovery, status, login (incl. “use for all”),
+  settings “HTTPS only”. 58 tests green. Clicking “No password set” only shows a notice so
+  far (initial password comes with step 7).
+- Next step per SPEC.md §8: 7. Initial password, network, date/time/NTP (CLI + app each).

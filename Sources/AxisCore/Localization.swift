@@ -117,7 +117,45 @@ let germanTable: [String: String] = [
     "Connection": "Verbindung",
     "Status": "Status",
     "No devices found": "Keine Geräte gefunden",
-    "Discovery is not implemented yet.": "Die Suche ist noch nicht umgesetzt.",
+    "%@: no user yet – set a password first": "%@: noch kein Benutzer angelegt – bitte zuerst ein Passwort setzen",
+    "%@: logged in": "%@: angemeldet",
+    "Use HTTPS only": "Nur HTTPS verwenden",
+    "Never fall back to unencrypted HTTP. Devices without HTTPS show “No HTTPS”.":
+        "Nie auf unverschlüsseltes HTTP zurückfallen. Geräte ohne HTTPS zeigen „Kein HTTPS“.",
+    "Credentials valid on all %d other devices": "Zugangsdaten bei allen %d weiteren Geräten gültig",
+    "Credentials not valid on any other device": "Zugangsdaten bei keinem weiteren Gerät gültig",
+    "Credentials valid on %d of %d other devices": "Zugangsdaten bei %d von %d weiteren Geräten gültig",
+    "Searching for devices …": "Geräte werden gesucht …",
+    "Bonjour and SSDP only find devices on this network segment.":
+        "Bonjour und SSDP finden nur Geräte in diesem Netzwerksegment.",
+    "Querying …": "Wird abgefragt …",
+    "Checking login …": "Anmeldung wird geprüft …",
+    "Login required": "Anmeldung erforderlich",
+    "User name": "Benutzername",
+    "Password": "Passwort",
+    "Also use these credentials for all other devices not logged in (%d)":
+        "Diese Zugangsdaten auch bei allen anderen nicht angemeldeten Geräten verwenden (%d)",
+    "Cancel": "Abbrechen",
+    "Log In": "Anmelden",
+    "Log In …": "Anmelden …",
+    "Open in Browser": "Im Browser öffnen",
+    "Copy IP Address": "IP-Adresse kopieren",
+    "Copy Serial Number": "Seriennummer kopieren",
+    "Copy Details": "Details kopieren",
+    "Filter by name, IP, serial number …": "Filtern nach Name, IP, Seriennummer …",
+    "%d devices": "%d Geräte",
+    "1 device": "1 Gerät",
+    "Encrypted (certificate is not verified)": "Verschlüsselt (Zertifikat wird nicht geprüft)",
+    "Unencrypted – the device does not offer HTTPS": "Unverschlüsselt – Gerät bietet kein HTTPS an",
+    "User name or password rejected (or no administrator rights) – click to log in again":
+        "Benutzername oder Passwort abgelehnt (oder keine Admin-Rechte) – klicken zum erneuten Anmelden",
+    "Credentials checked": "Zugangsdaten geprüft",
+    "The device is set up, password not entered yet – click to log in":
+        "Gerät ist eingerichtet, Passwort noch nicht eingegeben – klicken zum Anmelden",
+    "The device only shows firmware and exact model after logging in.":
+        "Das Gerät zeigt Firmware und genaues Modell erst nach der Anmeldung.",
+    "No administrator yet – the initial password will be settable in a later version":
+        "Noch kein Administrator – das Erstpasswort lässt sich in einer späteren Version setzen",
 
     // axisctl
     "Invalid value for -%@: %@": "Ungültiger Wert für -%@: %@",

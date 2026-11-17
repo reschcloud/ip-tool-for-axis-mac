@@ -126,8 +126,13 @@ public struct AxisDevice: Sendable, Hashable {
     public var isLocked: Bool { locked == true && !unlocked }
 }
 
-/// Device state as shown in the list.
-public enum DeviceStatus: Sendable, Equatable, CaseIterable {
+extension AxisDevice {
+    /// Numeric sort key for the IP column (invalid/empty addresses last).
+    public var ipSortKey: UInt64 { ipv4Value(ip).map(UInt64.init) ?? UInt64.max }
+}
+
+/// Device state as shown in the list (sorts in this order).
+public enum DeviceStatus: Sendable, Equatable, CaseIterable, Comparable {
     case offline, noHTTPS, noPassword, wrongPassword, linkLocal, loggedIn, notLoggedIn
 
     /// Localized label.
