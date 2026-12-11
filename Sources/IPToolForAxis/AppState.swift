@@ -17,6 +17,9 @@ final class AppState {
     /// Increases with every “Live View” request – the window opens (again) on every change,
     /// also for the same device after the window was closed
     var liveViewRequest = 0
+    /// Increases when the live view closes: the main window's toolbar is rebuilt (otherwise the
+    /// Live View button keeps a stale dimmed look until the pointer passes over it)
+    var toolbarGeneration = 0
     /// Devices for the firmware dialog / batch assistant
     var firmware: FirmwareModel?
     /// model|firmware → newer version on the device's track ("" = none, nil = not checked)

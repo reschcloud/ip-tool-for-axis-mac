@@ -128,6 +128,7 @@ struct DeviceListView: View {
         }
         ToolbarItem(id: "live", placement: .primaryAction) {
             ActionButton(action: .preview, title: tr("Live View"), icon: "video")
+                .id(app.toolbarGeneration)
         }
         ToolbarItem(id: "identify", placement: .primaryAction) {
             ActionButton(action: .identify, title: tr("Identify"), icon: "light.beacon.max")

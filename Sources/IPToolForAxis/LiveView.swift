@@ -317,9 +317,18 @@ struct LiveViewWindow: View {
     }
 
     private func close() {
+        guard lv != nil || app.liveViewKey != nil else { return }
         lv?.stop()
         lv = nil
         app.liveViewKey = nil
+        app.toolbarGeneration += 1
+        // Give the focus back to the device list
+        DispatchQueue.main.async {
+            if let main = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true && $0.isVisible }) {
+                main.makeKeyAndOrderFront(nil)
+                main.toolbar?.validateVisibleItems()
+            }
+        }
     }
 
     private func open() async {
