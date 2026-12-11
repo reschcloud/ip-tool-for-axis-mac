@@ -24,8 +24,9 @@ struct IPToolForAxisApp: App {
                 }
         }
         .commands {
+            ToolbarCommands()
             CommandGroup(replacing: .appInfo) {
-                Button(tr("About IP Tool for AXIS")) { app.showAbout = true }
+                Button(tr("About IP Tool for AXIS")) { showAboutPanel() }
             }
             CommandGroup(after: .appInfo) {
                 Button(tr("Check for Updates Now")) { app.checkForUpdates(manual: true) }
@@ -33,11 +34,11 @@ struct IPToolForAxisApp: App {
             CommandGroup(after: .newItem) {
                 Button(tr("Search Again")) { model.rescan() }
                     .keyboardShortcut("r")
-                Button(tr("Manual Cameras …")) { app.showManual = true }
+                Button(tr("Manual Cameras…")) { app.showManual = true }
                     .keyboardShortcut("n")
                 Divider()
-                Button(tr("Export Device List …")) { app.export(model) }
-                    .keyboardShortcut("e")
+                Button(tr("Export Device List…")) { app.export(model) }
+                    .keyboardShortcut("e", modifiers: [.command, .shift])
                 Button(tr("Forget Stored Credentials")) { model.forgetCredentials() }
             }
             CommandMenu(tr("Device")) {
@@ -75,33 +76,33 @@ struct DeviceMenu: View {
             Button(tr("Open Website via IPv6")) { model.openWeb(d.key, viaIPv6: true) }
                 .disabled(!usable)
         }
-        Button(tr("Live View …")) { run(.preview) }
+        Button(tr("Live View…")) { run(.preview) }
             .keyboardShortcut("l", modifiers: [.command, .shift])
             .disabled(!usable)
         Button(tr("Identify")) { run(.identify) }
             .keyboardShortcut("i")
             .disabled(!usable)
         Divider()
-        Button(tr("Log In …")) { run(.logIn) }
+        Button(tr("Log In…")) { run(.logIn) }
             .keyboardShortcut("l")
             .disabled(!usable || d?.needsSetup == true)
         Button(passwordTitle(d)) { run(.setPassword) }
             .disabled(!usable)
-        Button(tr("Network …")) { run(.network) }
+        Button(tr("Network…")) { run(.network) }
             .keyboardShortcut("n", modifiers: [.command, .shift])
             .disabled(!usable)
-        Button(tr("Date & Time …")) { run(.dateTime) }
+        Button(tr("Date & Time…")) { run(.dateTime) }
             .keyboardShortcut("t", modifiers: [.command, .shift])
             .disabled(!usable)
         Divider()
-        Button(tr("Firmware …")) { app.openFirmware(model) }
+        Button(tr("Firmware…")) { app.openFirmware(model) }
             .disabled(model.selectedDevices.filter(\.online).isEmpty)
-        Button(tr("Configure Multiple …")) { app.openBatch(model) }
+        Button(tr("Configure Multiple…")) { app.openBatch(model) }
             .disabled(model.selectedDevices.filter(\.online).count < 2)
         Divider()
-        Button(tr("Restart …")) { run(.confirmRestart) }
+        Button(tr("Restart…")) { run(.confirmRestart) }
             .disabled(!usable)
-        Button(tr("Reset to Factory Defaults …")) { run(.confirmReset) }
+        Button(tr("Reset to Factory Defaults…")) { run(.confirmReset) }
             .disabled(!usable)
     }
 
@@ -113,8 +114,8 @@ struct DeviceMenu: View {
 
 /// “Set password” in factory state, otherwise “Change password”.
 func passwordTitle(_ d: AxisDevice?) -> String {
-    guard let d, !d.canCreateUser else { return tr("Set Password …") }
-    return tr("Change Password …")
+    guard let d, !d.canCreateUser else { return tr("Set Password…") }
+    return tr("Change Password…")
 }
 
 struct SettingsView: View {
@@ -127,16 +128,18 @@ struct SettingsView: View {
         Form {
             Section {
                 Toggle(tr("Use HTTPS only"), isOn: $model.httpsOnly)
-                Text(tr("Never fall back to unencrypted HTTP. Devices without HTTPS show “No HTTPS”."))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+            } header: {
+                Text(tr("Security"))
+            } footer: {
+                Note(text: tr("Never fall back to unencrypted HTTP. Devices without HTTPS show “No HTTPS”."))
             }
             Section {
                 Toggle(tr("Check axis.com for firmware updates"), isOn: $app.firmwareCheck)
                 Toggle(tr("Check GitHub for app updates"), isOn: $app.updateCheck)
-                Text(tr("Both checks only send the model or the app version. Nothing is installed automatically."))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+            } header: {
+                Text(tr("Updates"))
+            } footer: {
+                Note(text: tr("Both checks only send the model or the app version. Nothing is installed automatically."))
             }
         }
         .formStyle(.grouped)

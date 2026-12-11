@@ -69,7 +69,7 @@ final class FirmwareModel: Identifiable {
             return
         }
         r.needsLogin = false
-        r.info = tr("checking …")
+        r.info = tr("checking…")
         do {
             try await c.checkLogin()
             let info = try await c.basicInfo()
@@ -134,13 +134,13 @@ final class FirmwareModel: Identifiable {
             var path = file
             if let choice, let p = r.product {
                 let f = try await FirmwareCatalog.shared.file(p, choice.version)
-                r.info = tr(format: "Downloading %@ …", f.name)
+                r.info = tr(format: "Downloading %@…", f.name)
                 path = try await FirmwareCatalog.shared.download(f, session: session?.value ?? "") { done, total in
                     Task { @MainActor in self.progress(r, tr("Downloading"), done, total) }
                 }
             }
             guard let path else { return }
-            r.info = tr("Uploading to the device …")
+            r.info = tr("Uploading to the device…")
             let newVer = try await c.upgradeFirmware(path, factoryDefault: factory) { done, total in
                 Task { @MainActor in self.progress(r, tr("Uploading"), done, total) }
             }
@@ -151,8 +151,8 @@ final class FirmwareModel: Identifiable {
                 try await c.waitForUpgrade(old: old, want: newVer) { s in
                     Task { @MainActor in
                         switch s {
-                        case .installing: r.info = tr(format: "Installing %@ …", newVer)
-                        case .restarting: r.info = tr("Restarting …")
+                        case .installing: r.info = tr(format: "Installing %@…", newVer)
+                        case .restarting: r.info = tr("Restarting…")
                         case .done: break
                         }
                     }
@@ -195,23 +195,30 @@ struct FirmwareSheet: View {
             Text(tr("Firmware")).font(.headline)
             Form {
                 Section(tr("Download")) {
-                    LabeledContent(tr("Axis account (My Axis)")) {
+                    LabeledContent("My Axis") {
                         if let s = fw.session {
                             Text(s.savedAt.map { tr(format: "Signed in (%@)", $0.formatted(date: .abbreviated, time: .omitted)) } ?? tr("Signed in"))
+                                .foregroundStyle(.secondary)
                             Button(tr("Sign Out")) {
                                 MyAxisSession.forget()
                                 fw.session = nil
                                 Task { await WKWebsiteDataStore.default().removeData(ofTypes: [WKWebsiteDataTypeCookies], modifiedSince: .distantPast) }
                             }
                         } else {
-                            Text(tr("Not signed in – needed to download firmware from axis.com")).foregroundStyle(.secondary)
-                            Button(tr("Sign In …")) { fw.showSignIn = true }
+                            Button(tr("Sign In…")) { fw.showSignIn = true }
                         }
                     }
                     LabeledContent(tr("Local firmware file")) {
                         Text(fw.file?.lastPathComponent ?? tr("Optional – instead of a download from axis.com"))
                             .foregroundStyle(.secondary).lineLimit(1)
-                        Button(tr("Choose …")) { fw.chooseFile() }
+                        Button(tr("Choose…")) { fw.chooseFile() }
+                    }
+                }
+                Section {
+                    EmptyView()
+                } footer: {
+                    if fw.session == nil {
+                        Note(text: tr("Not signed in – needed to download firmware from axis.com"))
                     }
                 }
                 Section(tr("Devices")) {
@@ -225,7 +232,7 @@ struct FirmwareSheet: View {
                                 }
                                 Spacer()
                                 if r.needsLogin {
-                                    Button(tr("Log In …")) { model.requestLogin(r.key, then: .firmware) }
+                                    Button(tr("Log In…")) { model.requestLogin(r.key, then: .firmware) }
                                 } else {
                                     Picker("", selection: Bindable(r).target) {
                                         Text(tr("Don't update")).tag(0)
@@ -263,13 +270,15 @@ struct FirmwareSheet: View {
                 Button(tr("Close")) { app.firmware = nil }
                     .keyboardShortcut(.cancelAction)
                     .disabled(fw.running > 0)
+                    .help(fw.running > 0 ? tr("Wait until the updates have finished") : "")
                 Button(fw.todo.count > 1 ? tr(format: "Update %d Devices", fw.todo.count) : tr("Update")) { fw.start() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(fw.todo.isEmpty)
             }
         }
         .padding(20)
-        .frame(width: 720, height: 600)
+        .frame(minWidth: 720, idealWidth: 760, minHeight: 520, idealHeight: 620)
+        .sheetSizing(page: true)
         .task { await fw.loadAll() }
         .onChange(of: model.loginRequest == nil) { _, closed in
             if closed { Task { for r in fw.rows where r.needsLogin { await fw.load(r) } } }
@@ -289,6 +298,7 @@ struct FirmwareSheet: View {
             Text(tr(format: "%d device(s) will install the new firmware and restart. They are unavailable for several minutes.", fw.todo.count)
                  + (fw.factory == .none ? "" : "\n\n" + tr("All settings are reset to factory defaults – the device has no password afterwards.")))
         }
+        .dialogSeverity(fw.factory == .none ? .standard : .critical)
     }
 }
 
@@ -301,19 +311,21 @@ struct MyAxisSignIn: View {
     @State private var status = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(tr("Sign in to My Axis")).font(.headline)
-                Spacer()
-                Button(tr("Cancel"), action: cancel).keyboardShortcut(.cancelAction)
-            }
-            Text(tr("Sign in with your Axis account. The app only keeps the session cookie (in your user folder, readable only by you) to download firmware."))
-                .font(.callout).foregroundStyle(.secondary)
+        VStack(spacing: 0) {
             SignInWebView(status: $status, done: done)
-            if !status.isEmpty { Text(status).font(.callout).foregroundStyle(.secondary) }
+            Divider()
+            HStack {
+                Text(status.isEmpty ? tr("Sign in with your Axis account. The app only keeps the session cookie (in your user folder, readable only by you) to download firmware.") : status)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button(tr("Cancel"), role: .cancel, action: cancel).keyboardShortcut(.cancelAction)
+            }
+            .padding(12)
         }
-        .padding(16)
-        .frame(width: 760, height: 680)
+        .frame(minWidth: 640, idealWidth: 760, minHeight: 560, idealHeight: 680)
+        .sheetSizing(page: true)
     }
 }
 
@@ -344,7 +356,7 @@ struct SignInWebView: NSViewRepresentable {
                 guard !self.finished, let c = cookies.first(where: { $0.name == MyAxis.cookie && $0.domain.hasSuffix("axis.com") })
                 else { return }
                 Task { @MainActor in
-                    self.parent.status = tr("Checking the session …")
+                    self.parent.status = tr("Checking the session…")
                     do {
                         try await FirmwareCatalog.shared.checkSession(c.value)
                         let s = MyAxisSession(value: c.value, expires: c.expiresDate)

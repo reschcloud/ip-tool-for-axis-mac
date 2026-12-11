@@ -165,8 +165,8 @@ private func upgrade(_ j: FWJob, factory: FactoryDefaultMode) async throws {
     }
     try await j.client.waitForUpgrade(old: j.info.firmware, want: newVer) { s in
         switch s {
-        case .installing: print(tr(format: "Installing %@ …", newVer))
-        case .restarting: print(tr("Restarting …"))
+        case .installing: print(tr(format: "Installing %@…", newVer))
+        case .restarting: print(tr("Restarting…"))
         case .done: print(tr(format: "Updated to %@", newVer))
         }
     }

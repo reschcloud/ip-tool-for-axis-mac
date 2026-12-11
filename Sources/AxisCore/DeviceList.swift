@@ -53,6 +53,13 @@ public struct Notice: Identifiable, Sendable, Equatable {
     }
 }
 
+/// An error message that needs the user's attention.
+public struct ErrorAlert: Identifiable, Sendable, Equatable {
+    public let id = UUID()
+    public var title: String
+    public var message: String
+}
+
 /// “Camera in a different subnet” with the command that makes it reachable (ADR 0010).
 public struct SubnetHint: Identifiable, Sendable, Equatable {
     public let id = UUID()
@@ -67,6 +74,8 @@ public final class DeviceList {
     /// Discovery and monitoring are running
     public private(set) var running = false
     public private(set) var notice: Notice?
+    /// An error of an action the user started: shown as an alert (notices vanish by themselves)
+    public var errorAlert: ErrorAlert?
     /// Last reply of any device (indicator tooltip)
     public private(set) var lastReply: Date?
     public var loginRequest: LoginRequest?
@@ -234,6 +243,11 @@ public final class DeviceList {
         notice = Notice(text: text, action: action, seconds: seconds)
     }
 
+    /// Shows the error of an action the user started (alert).
+    public func showError(_ title: String, _ message: String) {
+        errorAlert = ErrorAlert(title: title, message: message)
+    }
+
     public func dismissNotice(_ n: Notice) {
         if notice == n { notice = nil }
     }
@@ -350,7 +364,7 @@ public final class DeviceList {
             requestLogin(req.key, error: e.localizedDescription, then: req.then)
         } catch {
             guard gen == generation else { return }
-            show("\(label(d)): \(userMessage(for: error, host: d.ip))")
+            showError(label(d), userMessage(for: error, host: d.ip))
         }
     }
 

@@ -209,7 +209,7 @@ extension DeviceList {
             requestLogin(key, error: e.localizedDescription, then: then)
         } catch {
             guard gen == generation else { return nil }
-            show("\(label(d)): \(userMessage(for: error, host: d.ip))")
+            showError(label(d), userMessage(for: error, host: d.ip))
         }
         return nil
     }
@@ -392,7 +392,7 @@ extension DeviceList {
         } catch VapixError.notSupported {
             show(tr(format: "%@: this firmware stops the LED by itself", label(d)))
         } catch {
-            show("\(label(d)): \(userMessage(for: error, host: d.ip))")
+            showError(label(d), userMessage(for: error, host: d.ip))
         }
     }
 

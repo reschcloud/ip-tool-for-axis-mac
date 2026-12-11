@@ -56,7 +56,7 @@ func cmdBatch(_ args: [String]) async throws {
     }
     guard let duration = parseDuration(a["t"] ?? "5") else { throw UsageError(tr(format: "Invalid search duration “%@”", a["t"] ?? "")) }
 
-    printErr(tr("Discovering devices …"))
+    printErr(tr("Discovering devices…"))
     let warned = WarnOnce()
     let all = try await discoverDevices(for: duration, options: DiscoveryOptions(httpsOnly: httpsOnly)) { w in
         if warned.first(w) { printErr(tr(format: "Note: %@", w)) }

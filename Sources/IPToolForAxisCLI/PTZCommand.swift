@@ -39,12 +39,12 @@ func cmdPTZ(_ args: [String]) async throws {
         throw VapixError.failed(tr(format: "%@: lens still moving after 2 minutes", what))
     }
     if a.bool("calibrate"), let o = l.optics {
-        print(tr("Calibrating …"))
+        print(tr("Calibrating…"))
         try await c.calibrate(o)
         try await wait("calibration")
     }
     if a.bool("af"), let o = l.optics {
-        print(tr("Autofocus …"))
+        print(tr("Autofocus…"))
         try await c.autofocus(o)
         try await wait("autofocus")
     }

@@ -50,6 +50,7 @@ final class BatchModel {
     var assignments: [Assignment] = []
     var progress: [String: String] = [:]
     var failed: Set<String> = []
+    var done: Set<String> = []
     var running = false
     var results: [Batch.Result]?
     private var task: Task<Void, Never>?
@@ -167,6 +168,7 @@ final class BatchModel {
                         self.failed.insert(id)
                     } else {
                         self.progress[id] = tr("done")
+                        self.done.insert(id)
                     }
                 }
             }
@@ -195,7 +197,10 @@ struct BatchSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(tr("Configure Multiple Devices")).font(.headline)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(tr("Configure Multiple Devices")).font(.headline)
+                Text(stepText).font(.subheadline).foregroundStyle(.secondary)
+            }
             switch b.step {
             case .settings: settings
             case .preview: preview
@@ -208,16 +213,31 @@ struct BatchSheet: View {
             buttons
         }
         .padding(20)
-        .frame(width: 760, height: 640)
+        .frame(minWidth: 720, idealWidth: 760, minHeight: 520, idealHeight: 640)
+        .sheetSizing(page: true)
+    }
+
+    private var stepText: String {
+        switch b.step {
+        case .settings: tr(format: "Step %d of 3 – %@", 1, tr("Settings"))
+        case .preview: tr(format: "Step %d of 3 – %@", 2, tr("Check the plan"))
+        case .run:
+            b.running ? tr(format: "Step %d of 3 – %@", 3, tr("Configuring"))
+                : tr(format: "%d of %d devices configured", b.done.count, b.assignments.count)
+        }
     }
 
     private var settings: some View {
         Form {
             Section {
-                Text(tr(format: "%d devices: %@", b.devices.count, b.devices.map(label).joined(separator: ", ")))
-                    .foregroundStyle(.secondary)
-                if b.factoryCount > 0 {
-                    Text(tr(format: "%d of them in factory state.", b.factoryCount)).foregroundStyle(.secondary)
+                DisclosureGroup {
+                    ForEach(b.devices) { d in
+                        LabeledContent(label(d), value: d.ip).monospacedDigit()
+                    }
+                } label: {
+                    LabeledContent(tr("Devices"), value: b.factoryCount > 0
+                                   ? tr(format: "%d (%d in factory state)", b.devices.count, b.factoryCount)
+                                   : String(b.devices.count))
                 }
             }
             Section(tr("Access")) {
@@ -232,6 +252,7 @@ struct BatchSheet: View {
                 Toggle(tr("Set initial password on devices in factory state"), isOn: $b.initPassword)
                 if b.initPassword {
                     SecureField(tr("Repeat password"), text: $b.repeated)
+                    PasswordMismatch(password: b.password, repeated: b.repeated)
                     Picker(tr("Also set power line frequency"), selection: $b.setup.powerFrequency) {
                         Text("50 Hz").tag(50); Text("60 Hz").tag(60); Text(tr("don't change")).tag(0)
                     }
@@ -269,7 +290,7 @@ struct BatchSheet: View {
                     }
                     Spacer()
                     if b.plan != nil { Button(tr("Remove")) { b.plan = nil } }
-                    Button(tr("Load …")) { b.loadPlan() }
+                    Button(tr("Load…")) { b.loadPlan() }
                 }
             }
             Section(tr("Host name")) {
@@ -310,16 +331,18 @@ struct BatchSheet: View {
                 TableColumn(tr("Device")) { $a in Text(label(a.device)) }
                 TableColumn(tr("Current IP")) { $a in Text(a.device.ip).monospacedDigit() }
                 TableColumn(tr("New IP")) { $a in
-                    TextField("", text: $a.ip).onSubmit { b.recheck() }
+                    TextField(tr("New IP"), text: $a.ip).labelsHidden().monospacedDigit().onSubmit { b.recheck() }
                         .disabled(!b.settings.setNetwork || b.settings.dhcp)
                 }
-                TableColumn(tr("Host name")) { $a in TextField("", text: $a.hostname).onSubmit { b.recheck() } }
+                TableColumn(tr("Host name")) { $a in
+                    TextField(tr("Host name"), text: $a.hostname).labelsHidden().onSubmit { b.recheck() }
+                }
                 TableColumn(tr("Note")) { $a in
                     if a.ok {
-                        Label("OK", systemImage: "checkmark.circle").foregroundStyle(.green)
+                        CellLabel(text: tr("Ready"), icon: "checkmark.circle.fill", tint: .green, secondary: true)
                     } else {
-                        Label(a.problems.joined(separator: "; "), systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange).help(a.problems.joined(separator: "\n"))
+                        CellLabel(text: a.problems.joined(separator: "; "), icon: "exclamationmark.triangle.fill", tint: .orange)
+                            .help(a.problems.joined(separator: "\n"))
                     }
                 }
                 .width(min: 160, ideal: 240)
@@ -345,9 +368,18 @@ struct BatchSheet: View {
     private var run: some View {
         List(b.assignments) { a in
             HStack {
-                Image(systemName: b.failed.contains(a.id) ? "xmark.circle.fill"
-                      : b.progress[a.id] == tr("done") ? "checkmark.circle.fill" : "circle.dotted")
-                    .foregroundStyle(b.failed.contains(a.id) ? .red : b.progress[a.id] == tr("done") ? .green : .secondary)
+                Group {
+                    if b.failed.contains(a.id) {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
+                    } else if b.done.contains(a.id) {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                    } else if b.progress[a.id] == tr("waiting") {
+                        Image(systemName: "circle.dotted").foregroundStyle(.tertiary)
+                    } else {
+                        ProgressView().controlSize(.small)
+                    }
+                }
+                .frame(width: 18)
                 VStack(alignment: .leading) {
                     Text(label(a.device))
                     Text("\(a.device.ip) → \(a.ip.isEmpty ? a.device.ip : a.ip) · \(b.progress[a.id] ?? "")")
@@ -366,6 +398,7 @@ struct BatchSheet: View {
                 Button(tr("Cancel"), role: .cancel) { app.batch = nil }.keyboardShortcut(.cancelAction)
                 Button(tr("Next")) { Task { await b.next() } }.keyboardShortcut(.defaultAction)
             case .preview:
+                Button(tr("Cancel"), role: .cancel) { app.batch = nil }.keyboardShortcut(.cancelAction)
                 Button(tr("Back")) { b.step = .settings }
                 Button(tr("Configure")) {
                     b.start(httpsOnly: model.httpsOnly) { model.rescan() }
@@ -374,9 +407,9 @@ struct BatchSheet: View {
                 .disabled(b.assignments.contains { !$0.ok })
             case .run:
                 if b.running {
-                    Button(tr("Cancel")) { b.cancel() }
+                    Button(tr("Stop")) { b.cancel() }.keyboardShortcut(.cancelAction)
                 } else {
-                    Button(tr("Save Log …")) { b.saveLog() }
+                    Button(tr("Save Log…")) { b.saveLog() }
                     Button(tr("Close")) { app.batch = nil }.keyboardShortcut(.defaultAction)
                 }
             }

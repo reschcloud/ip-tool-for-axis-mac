@@ -117,6 +117,14 @@ only). `-AppleLanguages '(en)'` is stripped from the arguments.
 - URLSession splits `multipart/x-mixed-replace` itself and reports every MJPEG part as its own
   response; `StreamConnection` detects that from the first bytes and falls back to
   `MJPEGParser` otherwise. A frame is complete at the part's Content-Length.
+- `Table` cells must not read observable objects with `@Environment`: when a filter removes the
+  last row, SwiftUI updates the cells being torn down without the environment and traps. Pass
+  the model into the cell views.
+- UI: standard controls only, so Liquid Glass applies by itself on macOS 26; newer APIs
+  (`ToolbarSpacer`, `safeAreaBar`, `.glassProminent`, `presentationSizing`, `pointerStyle`) sit
+  behind `#available` with a macOS 14 fallback. Dialogs share one grid (`ConfigSheet`,
+  `DialogButtons`); colour marks glyphs, not text. English titles end in “…” without a space,
+  the German translations keep the space.
 - Typed-throws function *types* need the macOS 15 runtime: closure types (`PingFunction`) use
   plain `throws`.
 - ICMP on macOS: unprivileged datagram sockets work, but the kernel neither sets nor filters the

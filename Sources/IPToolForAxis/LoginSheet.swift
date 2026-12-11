@@ -4,7 +4,8 @@
 import AxisCore
 import SwiftUI
 
-/// “Login required” – user name, password and optionally “use for all other devices”.
+/// “Log In” – user name, password and optionally “use for all other devices”. Same grid as the
+/// other dialogs.
 struct LoginSheet: View {
     @Environment(DeviceList.self) private var model
     @State private var request: LoginRequest
@@ -15,45 +16,53 @@ struct LoginSheet: View {
         _request = State(initialValue: request)
     }
 
+    private var canSubmit: Bool { !request.user.trimmingCharacters(in: .whitespaces).isEmpty && !password.isEmpty }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(tr("Login required")).font(.headline)
-            Text(request.title).foregroundStyle(.secondary)
-            if let error = request.error {
-                Label(error, systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.red)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if request.unencrypted { HTTPWarning() }
+        VStack(spacing: 0) {
             Form {
-                TextField(tr("User name"), text: $request.user)
-                    .textContentType(.username)
-                SecureField(tr("Password"), text: $password)
-                    .textContentType(.password)
-                    .focused($passwordFocused)
-                    .onSubmit(submit)
+                Section {
+                    TextField(tr("User name"), text: $request.user)
+                        .textContentType(.username)
+                    SecureField(tr("Password"), text: $password)
+                        .textContentType(.password)
+                        .focused($passwordFocused)
+                        .onSubmit(submit)
+                    if let error = request.error {
+                        Label {
+                            Text(error).fixedSize(horizontal: false, vertical: true)
+                        } icon: {
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                        }
+                    }
+                    if request.unencrypted { HTTPWarning() }
+                } header: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(tr("Log In")).font(.headline).foregroundStyle(.primary)
+                        Text(request.title).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    .textCase(nil)
+                    .padding(.bottom, 4)
+                }
+                if request.otherCandidates > 0 {
+                    Section {
+                        Toggle(tr(format: "Also use these credentials for all other devices not logged in (%d)",
+                                  request.otherCandidates), isOn: $request.forAll)
+                    }
+                }
             }
-            if request.otherCandidates > 0 {
-                Toggle(tr(format: "Also use these credentials for all other devices not logged in (%d)",
-                          request.otherCandidates), isOn: $request.forAll)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            HStack {
-                Spacer()
-                Button(tr("Cancel"), role: .cancel) { model.cancelLogin() }
-                    .keyboardShortcut(.cancelAction)
-                Button(tr("Log In"), action: submit)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(request.user.trimmingCharacters(in: .whitespaces).isEmpty || password.isEmpty)
-            }
+            .formStyle(.grouped)
+            .scrollBounceBehavior(.basedOnSize)
+            DialogButtons(applyTitle: tr("Log In"), canApply: canSubmit, cancel: { model.cancelLogin() }, apply: submit)
         }
-        .padding(20)
-        .frame(width: 420)
+        .frame(width: 480)
+        .fixedSize(horizontal: false, vertical: true)
+        .sheetSizing()
         .onAppear { passwordFocused = true }
     }
 
     private func submit() {
-        guard !request.user.trimmingCharacters(in: .whitespaces).isEmpty, !password.isEmpty else { return }
+        guard canSubmit else { return }
         let req = request
         let pw = password
         Task { await model.submitLogin(req, password: pw) }

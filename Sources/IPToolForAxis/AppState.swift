@@ -11,7 +11,6 @@ import UniformTypeIdentifiers
 /// app layer, export, settings of the update checks.
 @MainActor @Observable
 final class AppState {
-    var showAbout = false
     var showManual = false
     /// Device whose live view should open (the main view opens the window)
     var liveViewKey: String?
@@ -24,6 +23,8 @@ final class AppState {
     /// A newer release of the app (header hint), "" = none
     var updateTag = ""
     var updateNotice: String?
+    /// Failure of a check the user started (alert)
+    var updateError: String?
     @ObservationIgnored let prefs = Preferences()
 
     var firmwareCheck: Bool {
@@ -81,7 +82,7 @@ final class AppState {
             try model.exportData(json: url.pathExtension.lowercased() == "json").write(to: url, options: .atomic)
             model.show(tr(format: "Device list saved: %@", url.lastPathComponent))
         } catch {
-            model.show(tr(format: "Export failed: %@", error.localizedDescription))
+            model.showError(tr("Export failed"), error.localizedDescription)
         }
     }
 
@@ -132,7 +133,7 @@ final class AppState {
                 if manual { updateNotice = tag.isEmpty ? tr(format: "This is the latest version (%@)", AppVersion.string) : nil }
                 if manual && !tag.isEmpty { showUpdate() }
             } catch {
-                if manual { updateNotice = tr(format: "Update check failed: %@", error.localizedDescription) }
+                if manual { updateError = error.localizedDescription }
             }
         }
     }

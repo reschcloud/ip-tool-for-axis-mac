@@ -191,6 +191,7 @@ extension VapixClient {
 
     // MARK: - Optics
 
+    @discardableResult
     private func optics<T: Decodable>(_ method: String, _ params: [String: Any]? = nil, as: T.Type = Empty.self) async throws -> T? {
         do {
             return try await jsonCall("opticscontrol.cgi", method, params: params, auth: true, version: "1", as: T.self)
