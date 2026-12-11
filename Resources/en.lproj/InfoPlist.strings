@@ -1,2 +1,2 @@
 /* Localized Info.plist values (system dialogs) */
-"NSLocalNetworkUsageDescription" = "Axis IP Tool finds Axis cameras on the local network and configures them.";
+"NSLocalNetworkUsageDescription" = "IP Tool for AXIS finds Axis cameras on the local network and configures them.";

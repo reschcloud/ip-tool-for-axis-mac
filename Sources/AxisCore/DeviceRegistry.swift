@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Michael Resch
+// SPDX-License-Identifier: EUPL-1.2
 
 /// Merges the partial results of discovery (mDNS, SSDP, enrichment, IP scan) into devices.
 /// Value type without its own synchronization – the owner (actor or MainActor) serializes

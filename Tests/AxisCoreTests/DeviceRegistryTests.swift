@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Ported from axis_ip_tool_linux/internal/axis/registry_test.go
+// SPDX-FileCopyrightText: 2026 Michael Resch
+// SPDX-License-Identifier: EUPL-1.2
+// Ported from Linux internal/axis/registry_test.go
 
 import Testing
 @testable import AxisCore

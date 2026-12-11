@@ -1,10 +1,11 @@
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-FileCopyrightText: 2026 Michael Resch
+# SPDX-License-Identifier: EUPL-1.2
 #
 # make            build app + CLI (universal binary) -> build/
 # make test       tests
 # make cli|app    one of them
 # make run        build and launch the app
-# make install    app to /Applications, axisctl to /usr/local/bin
+# make install    app to /Applications, ip-tool-for-axis-cli to /usr/local/bin
 # make clean
 #
 # The build folder lives outside the repo on purpose (keeps the repo clean; protects against
@@ -12,10 +13,10 @@
 # “resource fork, Finder information, or similar detritus not allowed”).
 # Copy binaries with install -m 755: cp onto an existing file keeps that file's mode.
 
-APP_NAME  := Axis IP Tool
-BUNDLE_ID := io.github.reschcloud.AxisIpTool
+APP_NAME  := IP Tool for AXIS
+BUNDLE_ID := io.github.reschcloud.iptoolforaxis
 VERSION   := $(shell sed -n 's/.*string = "\(.*\)"/\1/p' Sources/AxisCore/Version.swift)
-SCRATCH   ?= $(HOME)/Library/Caches/axis_ip_tool_macos/build
+SCRATCH   ?= $(HOME)/Library/Caches/ip-tool-for-axis-macos/build
 ARCHS     ?= --arch arm64 --arch x86_64
 # Signing: "-" = ad hoc; for releases e.g. SIGN_ID="Developer ID Application: …"
 SIGN_ID   ?= -
@@ -34,16 +35,16 @@ test:
 	$(SWIFT) test $(SWIFTOPTS)
 
 cli:
-	$(SWIFT) build -c release $(SWIFTOPTS) $(ARCHS) --product axisctl
+	$(SWIFT) build -c release $(SWIFTOPTS) $(ARCHS) --product ip-tool-for-axis-cli
 	@mkdir -p $(OUT)
-	install -m 755 "$$($(SWIFT) build -c release $(SWIFTOPTS) $(ARCHS) --show-bin-path)/axisctl" $(OUT)/axisctl
-	codesign --force --sign "$(SIGN_ID)" --options runtime $(OUT)/axisctl
+	install -m 755 "$$($(SWIFT) build -c release $(SWIFTOPTS) $(ARCHS) --show-bin-path)/ip-tool-for-axis-cli" $(OUT)/ip-tool-for-axis-cli
+	codesign --force --sign "$(SIGN_ID)" --options runtime $(OUT)/ip-tool-for-axis-cli
 
 app:
-	$(SWIFT) build -c release $(SWIFTOPTS) $(ARCHS) --product AxisIPTool
+	$(SWIFT) build -c release $(SWIFTOPTS) $(ARCHS) --product IPToolForAxis
 	rm -rf "$(APP)"
 	mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources"
-	install -m 755 "$$($(SWIFT) build -c release $(SWIFTOPTS) $(ARCHS) --show-bin-path)/AxisIPTool" "$(APP)/Contents/MacOS/AxisIPTool"
+	install -m 755 "$$($(SWIFT) build -c release $(SWIFTOPTS) $(ARCHS) --show-bin-path)/IPToolForAxis" "$(APP)/Contents/MacOS/IPToolForAxis"
 	sed -e 's/@VERSION@/$(VERSION)/g' -e 's/@BUNDLE_ID@/$(BUNDLE_ID)/g' \
 		Resources/Info.plist > "$(APP)/Contents/Info.plist"
 	# Localized Info.plist values (local network dialog); app texts come from AxisCore (tr)
@@ -58,10 +59,10 @@ install: all
 	rm -rf "/Applications/$(APP_NAME).app"
 	cp -R "$(APP)" /Applications/
 	install -d $(PREFIX)/bin
-	install -m 755 $(OUT)/axisctl $(PREFIX)/bin/axisctl
+	install -m 755 $(OUT)/ip-tool-for-axis-cli $(PREFIX)/bin/ip-tool-for-axis-cli
 
 uninstall:
-	rm -rf "/Applications/$(APP_NAME).app" $(PREFIX)/bin/axisctl
+	rm -rf "/Applications/$(APP_NAME).app" $(PREFIX)/bin/ip-tool-for-axis-cli
 
 clean:
 	rm -rf $(OUT) "$(SCRATCH)"

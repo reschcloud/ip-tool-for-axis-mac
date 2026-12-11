@@ -1,9 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Michael Resch
+// SPDX-License-Identifier: EUPL-1.2
 
 import Foundation
 
 // Configuration actions of the device list: initial password, network, date & time.
-// Reference: axis_ip_tool_linux/cmd/axis-ip-tool/actions.go (onPassword, onNetwork,
+// Reference: Linux cmd/ip-tool-for-axis/actions.go (onPassword, onNetwork,
 // networkDialog, onTime, timeDialog, withLogin).
 
 /// What the user wants to do with a device.

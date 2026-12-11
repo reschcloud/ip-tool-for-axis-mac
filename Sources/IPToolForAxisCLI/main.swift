@@ -1,7 +1,8 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Michael Resch
+// SPDX-License-Identifier: EUPL-1.2
 
-// axisctl – command line tool to find and configure Axis devices.
-// Reference: axis_ip_tool_linux/cmd/axisctl/main.go
+// ip-tool-for-axis-cli – command line tool to find and configure Axis devices.
+// Reference: Linux cmd/ip-tool-for-axis-cli/main.go
 
 import AxisCore
 import Darwin
@@ -156,15 +157,15 @@ do {
     case "time":
         try await cmdTime(rest)
     case "version", "--version":
-        print("axisctl \(AxisIPToolVersion.string)")
+        print("ip-tool-for-axis-cli \(AppVersion.string)")
     case "", "-h", "--help", "help":
-        print(tr(axisctlUsage), terminator: "")
+        print(tr(cliUsage), terminator: "")
         if command.isEmpty { exit(2) }
     case "restart", "reset", "batch":
-        printErr(tr(format: "axisctl: “%@” is not implemented yet", command))
+        printErr(tr(format: "ip-tool-for-axis-cli: “%@” is not implemented yet", command))
         exit(2)
     default:
-        throw UsageError(tr(format: "Unknown command “%@” (see axisctl help)", command))
+        throw UsageError(tr(format: "Unknown command “%@” (see ip-tool-for-axis-cli help)", command))
     }
 } catch let e as UsageError {
     printErr(tr(format: "Error: %@", e.message))

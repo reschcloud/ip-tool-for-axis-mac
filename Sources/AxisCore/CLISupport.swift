@@ -1,9 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Michael Resch
+// SPDX-License-Identifier: EUPL-1.2
 
 import Foundation
 
-// Building blocks for axisctl that live in AxisCore so they can be tested.
-// Reference: axis_ip_tool_linux/cmd/axisctl/main.go
+// Building blocks for ip-tool-for-axis-cli that live in AxisCore so they can be tested.
+// Reference: Linux cmd/ip-tool-for-axis-cli/main.go
 
 /// Wrong command line usage (exit code 2).
 public struct UsageError: Error, LocalizedError, Equatable {
@@ -13,7 +14,7 @@ public struct UsageError: Error, LocalizedError, Equatable {
 }
 
 /// Parsed command line: flags may come before or after positional arguments
-/// (“axisctl info 10.0.0.5 -u admin” as well as “axisctl info -u admin 10.0.0.5”).
+/// (“ip-tool-for-axis-cli info 10.0.0.5 -u admin” as well as “ip-tool-for-axis-cli info -u admin 10.0.0.5”).
 public struct Arguments: Sendable, Equatable {
     public var values: [String: String] = [:]
     public var positional: [String] = []
@@ -110,7 +111,7 @@ public func formatFields(_ fields: [(String, String)]) -> String {
         .joined(separator: "\n")
 }
 
-/// The device list as printed by `axisctl list`.
+/// The device list as printed by `ip-tool-for-axis-cli list`.
 public func deviceTable(_ devices: [AxisDevice], httpsOnly: Bool) -> String {
     let header = ["Name", "Host name", "IP address", "Serial number", "Model", "Firmware", "Connection", "Status"]
         .map { tr($0).uppercased() }
@@ -120,7 +121,7 @@ public func deviceTable(_ devices: [AxisDevice], httpsOnly: Bool) -> String {
     return formatTable(header, rows)
 }
 
-/// `axisctl net`: applies -dhcp, -ip A/PREFIX (with -gw), -hostname (or “dhcp”) and -dns A,B
+/// `ip-tool-for-axis-cli net`: applies -dhcp, -ip A/PREFIX (with -gw), -hostname (or “dhcp”) and -dns A,B
 /// (or “dhcp”) to the current configuration. A missing prefix keeps the current one.
 public func applyNetworkArguments(_ a: Arguments, to current: NetworkConfig) throws(ConfigError) -> NetworkConfig {
     var cfg = current
@@ -148,7 +149,7 @@ public func applyNetworkArguments(_ a: Arguments, to current: NetworkConfig) thr
     return cfg
 }
 
-/// `axisctl time -ntp`: “off”, “dhcp” or servers separated by commas. Switching off keeps the
+/// `ip-tool-for-axis-cli time -ntp`: “off”, “dhcp” or servers separated by commas. Switching off keeps the
 /// old servers on the device.
 public func ntpFromArgument(_ s: String, old: NTPConfig?) -> NTPConfig {
     var cfg = NTPConfig(enabled: true)
@@ -190,7 +191,7 @@ public func describeNTP(_ t: NTPConfig) -> String {
     return s
 }
 
-/// What `axisctl info` shows. `login` is only called when credentials are needed; it returns a
+/// What `ip-tool-for-axis-cli info` shows. `login` is only called when credentials are needed; it returns a
 /// client whose login has been checked.
 public func deviceInfo(host: String, port: Int = 80, httpsOnly: Bool = false, httpsPort: Int = 443,
                        login: @Sendable () async throws -> VapixClient) async throws -> [(String, String)] {
@@ -207,7 +208,7 @@ public func deviceInfo(host: String, port: Int = 80, httpsOnly: Bool = false, ht
     var f = [(tr("Model"), info.model), (tr("Serial number"), info.serial), (tr("Firmware"), info.firmware),
              (tr("Connection"), await anon.isSecure() ? "HTTPS" : tr("HTTP (unencrypted)"))]
     if (try? await anon.needsInitialUser()) == true {
-        f.append((tr("Status"), tr("factory state, no password set yet (axisctl init)")))
+        f.append((tr("Status"), tr("factory state, no password set yet (ip-tool-for-axis-cli init)")))
         return f
     }
     let c: VapixClient

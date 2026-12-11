@@ -1,24 +1,26 @@
 // swift-tools-version: 6.0
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Michael Resch
+// SPDX-License-Identifier: EUPL-1.2
 
 import PackageDescription
 
 let package = Package(
-    name: "AxisIPTool",
+    name: "IPToolForAxis",
     defaultLocalization: "en",
     platforms: [.macOS(.v14)],
     products: [
         .library(name: "AxisCore", targets: ["AxisCore"]),
-        .executable(name: "AxisIPTool", targets: ["AxisIPTool"]),
-        .executable(name: "axisctl", targets: ["axisctl"]),
+        .executable(name: "IPToolForAxis", targets: ["IPToolForAxis"]),
+        // The product name is the binary name
+        .executable(name: "ip-tool-for-axis-cli", targets: ["IPToolForAxisCLI"]),
     ],
     targets: [
         // Device logic without UI: discovery, VAPIX, registry, batch configuration
         .target(name: "AxisCore"),
-        // SwiftUI app; the Makefile packages it as “Axis IP Tool.app”
-        .executableTarget(name: "AxisIPTool", dependencies: ["AxisCore"]),
+        // SwiftUI app; the Makefile packages it as “IP Tool for AXIS.app”
+        .executableTarget(name: "IPToolForAxis", dependencies: ["AxisCore"]),
         // Command line
-        .executableTarget(name: "axisctl", dependencies: ["AxisCore"]),
+        .executableTarget(name: "IPToolForAxisCLI", dependencies: ["AxisCore"]),
         // Fixtures/fake-camera.p12: self-signed test certificate (password “test”)
         .testTarget(name: "AxisCoreTests", dependencies: ["AxisCore"], resources: [.copy("Fixtures")]),
     ]

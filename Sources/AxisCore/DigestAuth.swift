@@ -1,11 +1,12 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Michael Resch
+// SPDX-License-Identifier: EUPL-1.2
 
 import CryptoKit
 import Foundation
 
 // HTTP digest authentication (RFC 7616) as used by Axis devices. Own implementation
 // because URLSession does not reliably support digest with SHA-256.
-// Reference: axis_ip_tool_linux/internal/axis/digest.go
+// Reference: Linux internal/axis/digest.go
 
 /// An authentication challenge from `WWW-Authenticate`.
 struct AuthChallenge: Sendable, Equatable {

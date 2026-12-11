@@ -1,5 +1,6 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
-// Ported from axis_ip_tool_linux/internal/axis/vapix_test.go (fakeCamera)
+// SPDX-FileCopyrightText: 2026 Michael Resch
+// SPDX-License-Identifier: EUPL-1.2
+// Ported from Linux internal/axis/vapix_test.go (fakeCamera)
 
 import CryptoKit
 import Foundation

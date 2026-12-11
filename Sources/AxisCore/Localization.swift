@@ -1,9 +1,10 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Michael Resch
+// SPDX-License-Identifier: EUPL-1.2
 
 import Foundation
 
 // User-facing text is written in English in the code; `tr` translates it.
-// The table lives in code (not in a resource bundle) so that `axisctl`, a single binary in
+// The table lives in code (not in a resource bundle) so that `ip-tool-for-axis-cli`, a single binary in
 // /usr/local/bin, can use it as well. To add a language: extend `Language` and add a table.
 
 /// UI language. Follows the system or per-app language setting (System Settings > General >
@@ -32,11 +33,11 @@ public func tr(format english: String, _ args: any CVarArg..., lang: Language = 
     String(format: tr(english, lang), arguments: args)
 }
 
-/// Help text of axisctl (English original; key of its translation).
-public let axisctlUsage = """
-    axisctl – find and set up Axis devices
+/// Help text of ip-tool-for-axis-cli (English original; key of its translation).
+public let cliUsage = """
+    ip-tool-for-axis-cli – find and set up Axis devices
 
-    Usage: axisctl [--https-only] COMMAND …
+    Usage: ip-tool-for-axis-cli [--https-only] COMMAND …
 
     Commands:
       list     [-t 5s]                                  search for devices on the network
@@ -217,7 +218,7 @@ let germanTable: [String: String] = [
     "No administrator yet – click to set the initial password":
         "Noch kein Administrator – klicken, um das Erstpasswort zu setzen",
 
-    // axisctl
+    // ip-tool-for-axis-cli
     "Invalid value for -%@: %@": "Ungültiger Wert für -%@: %@",
     "Option -%@ needs a value": "Option -%@ braucht einen Wert",
     "Unknown option %@": "Unbekannte Option %@",
@@ -227,21 +228,21 @@ let germanTable: [String: String] = [
     "active: %@": "aktiv: %@",
     "synchronized": "synchronisiert",
     "HTTP (unencrypted)": "HTTP (unverschlüsselt)",
-    "factory state, no password set yet (axisctl init)": "Werkszustand, noch kein Passwort gesetzt (axisctl init)",
+    "factory state, no password set yet (ip-tool-for-axis-cli init)": "Werkszustand, noch kein Passwort gesetzt (ip-tool-for-axis-cli init)",
     "%@/%d (%@), gateway %@": "%@/%d (%@), Gateway %@",
     "static": "statisch",
     "Invalid search duration “%@”": "Ungültige Suchdauer „%@“",
     "No devices found.": "Keine Geräte gefunden.",
     "Note: %@": "Hinweis: %@",
     "Error: %@": "Fehler: %@",
-    "Unknown command “%@” (see axisctl help)": "Unbekannter Befehl „%@“ (siehe axisctl help)",
+    "Unknown command “%@” (see ip-tool-for-axis-cli help)": "Unbekannter Befehl „%@“ (siehe ip-tool-for-axis-cli help)",
     "Password for %@@%@: ": "Passwort für %@@%@: ",
     "No password entered": "Kein Passwort eingegeben",
     "Device %@ is not reachable (%@)": "Gerät %@ ist nicht erreichbar (%@)",
-    axisctlUsage: """
-    axisctl – Axis-Geräte finden und konfigurieren
+    cliUsage: """
+    ip-tool-for-axis-cli – Axis-Geräte finden und konfigurieren
 
-    Aufruf: axisctl [--https-only] BEFEHL …
+    Aufruf: ip-tool-for-axis-cli [--https-only] BEFEHL …
 
     Befehle:
       list     [-t 5s]                                  Geräte im Netz suchen
@@ -262,5 +263,5 @@ let germanTable: [String: String] = [
     Noch nicht umgesetzt: restart, reset, batch.
 
     """,
-    "axisctl: “%@” is not implemented yet": "axisctl: „%@“ ist noch nicht umgesetzt",
+    "ip-tool-for-axis-cli: “%@” is not implemented yet": "ip-tool-for-axis-cli: „%@“ ist noch nicht umgesetzt",
 ]

@@ -1,10 +1,11 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Michael Resch
+// SPDX-License-Identifier: EUPL-1.2
 
 import AxisCore
 import SwiftUI
 
 // Dialogs for initial password, network and date & time.
-// Reference: axis_ip_tool_linux/cmd/axis-ip-tool/actions.go (onPassword, networkDialog, timeDialog)
+// Reference: Linux cmd/ip-tool-for-axis/actions.go (onPassword, networkDialog, timeDialog)
 
 /// Title, content, error line and Cancel/Apply buttons; Apply runs `action` and shows its error.
 struct ConfigSheet<Content: View>: View {

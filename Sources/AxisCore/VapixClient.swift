@@ -1,10 +1,11 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Michael Resch
+// SPDX-License-Identifier: EUPL-1.2
 
 import Foundation
 import Network
 import os
 
-// VAPIX access to a single device. Reference: axis_ip_tool_linux/internal/axis/vapix.go
+// VAPIX access to a single device. Reference: Linux internal/axis/vapix.go
 // (same endpoints, same fallbacks for old firmware, same error semantics).
 
 /// Errors when accessing a device.

@@ -1,10 +1,11 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Michael Resch
+// SPDX-License-Identifier: EUPL-1.2
 
 import Foundation
 
 // Enrichment of a discovered device: model/firmware/serial number, factory state, locked
 // device information and protocol (HTTPS/HTTP). Without credentials.
-// Reference: axis_ip_tool_linux/internal/axis/discovery.go (enrich, emit)
+// Reference: Linux internal/axis/discovery.go (enrich, emit)
 
 public enum Enrichment {
     /// Queries the device and returns a partial result to merge (`AxisDevice.merge`).

@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Michael Resch
+// SPDX-License-Identifier: EUPL-1.2
 
 import Foundation
 import Testing
@@ -90,7 +91,7 @@ private final class Counter: @unchecked Sendable {
         let f = try await deviceInfo(host: "127.0.0.1", port: cam.port, httpsPort: 1, login: login(cam, "x", n))
         #expect(n.value == 0)
         #expect(f.map(\.1) == ["AXIS M3045-V Network Camera", "ACCC8E112233", "11.11.73", tr("HTTP (unencrypted)"),
-                               tr("factory state, no password set yet (axisctl init)")])
+                               tr("factory state, no password set yet (ip-tool-for-axis-cli init)")])
     }
 
     @Test func infoWithLogin() async throws {

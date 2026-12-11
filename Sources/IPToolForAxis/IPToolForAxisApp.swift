@@ -1,15 +1,16 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Michael Resch
+// SPDX-License-Identifier: EUPL-1.2
 
 import AxisCore
 import SwiftUI
 
 @main
-struct AxisIPToolApp: App {
+struct IPToolForAxisApp: App {
     @State private var model = DeviceList(options: DiscoveryOptions(
         httpsOnly: UserDefaults.standard.bool(forKey: Preferences.httpsOnlyKey)))
 
     var body: some Scene {
-        Window("Axis IP Tool", id: "main") {
+        Window("IP Tool for AXIS", id: "main") {
             DeviceListView()
                 .environment(model)
                 .frame(minWidth: 900, minHeight: 400)

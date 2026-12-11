@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Michael Resch
+// SPDX-License-Identifier: EUPL-1.2
 
 import Foundation
 import Network
@@ -9,7 +10,7 @@ import os
 //   - Bonjour/mDNS: NWBrowser for both service types, resolved with dns_sd (host name + IPv4)
 //   - SSDP/UPnP: multicast M-SEARCH now and then every 30 s
 // Every find is enriched afterwards (see Enrichment), throttled per address.
-// Reference: axis_ip_tool_linux/internal/axis/discovery.go
+// Reference: Linux internal/axis/discovery.go
 
 /// Something discovery reports.
 public enum DiscoveryEvent: Sendable, Equatable {
