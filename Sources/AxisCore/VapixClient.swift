@@ -18,6 +18,8 @@ public enum VapixError: Error, LocalizedError, Equatable, Sendable {
     case noUser
     /// Initial password impossible: the device already has a user
     case hasUser
+    /// The factory state cannot be determined (old heuristic answered 401)
+    case setupUnknown
     /// The firmware does not know the (new) API
     case notSupported
     /// “HTTPS only” is on, but the device does not speak HTTPS
@@ -37,6 +39,7 @@ public enum VapixError: Error, LocalizedError, Equatable, Sendable {
         case .forbidden: tr("Wrong user name or password (no administrator rights)")
         case .noUser: tr("Wrong user name or password: the device has no user yet – set a password first")
         case .hasUser: tr("The device already has a user – the password can only be changed after logging in (web interface)")
+        case .setupUnknown: tr("The factory state cannot be determined")
         case .notSupported: tr("Not supported by the firmware")
         case .noHTTPS: tr("The device is not reachable via HTTPS (setting “HTTPS only”)")
         case let .api(method, message, code): tr(format: "%@: %@ (code %d)", method, message, code)
@@ -50,33 +53,61 @@ public enum VapixError: Error, LocalizedError, Equatable, Sendable {
 /// Speaks VAPIX with one device – via HTTPS if the device offers it, otherwise (unless
 /// “HTTPS only”) via HTTP. Self-signed certificates are accepted without verification and
 /// not pinned: encrypted, but no protection against an active attacker.
+///
+/// With several candidate addresses (IPv6 first, see `AxisDevice.endpoints`) the first one
+/// that answers is used and remembered; a candidate that cannot be connected to is skipped
+/// (2 s per candidate). URLs then carry the candidate address – URLSession strips an IPv6
+/// zone from the Host header, so digest auth and the device see no difference.
 public actor VapixClient {
+    /// The device's own address (identity, error messages)
     public nonisolated let host: String
     /// HTTP port
     public nonisolated let port: Int
     public nonisolated let user: String
-    private let password: String
-    private let httpsOnly: Bool
-    private let httpsPort: Int
+    let password: String
+    let httpsOnly: Bool
+    let httpsPort: Int
+    /// "" = detect, "http"/"https" = fixed by a manual URL
+    let scheme: String
+    let candidates: [String]
 
     private var base: String?
     private var secure = false
+    private var picked: String?
+    private var failedCandidates = Set<String>()
     private var challenge: AuthChallenge?
 
-    /// `user` may be empty (open endpoints only). Change `httpsPort` only in tests.
+    /// `user` may be empty (open endpoints only). `httpsPort` is the device's HTTPS port
+    /// (only differs for manual URLs and in tests).
     public init(host: String, port: Int = 80, user: String = "", password: String = "",
-                httpsOnly: Bool = false, httpsPort: Int = 443) {
+                httpsOnly: Bool = false, httpsPort: Int = 443, scheme: String = "", candidates: [String] = []) {
         self.host = host
         self.port = port == 0 ? 80 : port
         self.user = user
         self.password = password
         self.httpsOnly = httpsOnly
         self.httpsPort = httpsPort
+        self.scheme = scheme
+        var seen = Set<String>()
+        self.candidates = candidates.filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
+    /// The same device with other credentials.
+    public func with(user: String, password: String) -> VapixClient {
+        VapixClient(host: host, port: port, user: user, password: password, httpsOnly: httpsOnly,
+                    httpsPort: httpsPort, scheme: scheme, candidates: candidates)
     }
 
     /// Does the client talk to the device encrypted (HTTPS)?
     public func isSecure() async -> Bool {
         (try? await baseURL()) != nil && secure
+    }
+
+    /// The address that answered – the IPv6 address when the device is reached via IPv6.
+    /// Empty while a device with several addresses has not answered yet.
+    public func remoteHost() -> String {
+        if let picked { return picked }
+        return candidates.count > 1 ? "" : host
     }
 
     // MARK: - Info
@@ -110,6 +141,18 @@ public actor VapixClient {
                           firmware: p["Properties.Firmware.Version"] ?? "", online: true)
     }
 
+    /// Product number (“P3225-VE Mk II” → “P3225-VE Mk II”), e.g. for the firmware catalog.
+    public func productNumber() async throws -> String {
+        struct Info: Decodable { var propertyList: [String: String]? }
+        let info: Info?
+        do {
+            info = try await jsonCall("basicdeviceinfo.cgi", "getAllProperties", auth: !user.isEmpty, as: Info.self)
+        } catch VapixError.notSupported {
+            return try await params("Brand")["Brand.ProdNbr"] ?? ""
+        }
+        return info?.propertyList?["ProdNbr"] ?? ""
+    }
+
     /// Is the device in factory state (no user created yet)?
     public func needsInitialUser() async throws -> Bool {
         // systemready.cgi reports the factory state explicitly and needs no login.
@@ -121,11 +164,12 @@ public actor VapixClient {
             return ns == "yes"
         }
         try Task.checkCancellation()
-        // Older firmware: heuristic as in AXIS IP Utility (pwdgrp.cgi open without login)
+        // Older firmware: heuristic as in AXIS IP Utility. Only an anonymous answer is
+        // conclusive – newer firmware returns 401 in factory state too, so “unknown”.
         do {
             return try await request("GET", "/axis-cgi/pwdgrp.cgi?action=get", auth: false).status == 200
         } catch let e as VapixError where e.isAuth {
-            return false
+            throw VapixError.setupUnknown
         }
     }
 
@@ -142,8 +186,7 @@ public actor VapixClient {
             }
         } catch let e as VapixError where e.isAuth {
             // Rejected – because of the password or because of factory state?
-            let anon = VapixClient(host: host, port: port, httpsOnly: httpsOnly, httpsPort: httpsPort)
-            if (try? await anon.needsInitialUser()) == true { throw VapixError.noUser }
+            if (try? await with(user: "", password: "").needsInitialUser()) == true { throw VapixError.noUser }
             throw e
         }
         if challenge == nil && status == 200 {
@@ -174,306 +217,121 @@ public actor VapixClient {
         if containsError(res) { throw VapixError.failed(text(res)) }
     }
 
-    // MARK: - Network
-
-    /// Reads the current network configuration.
-    public func network() async throws -> NetworkConfig {
-        struct Addr: Decodable { var address: String?; var prefixLength: Int? }
-        struct IPv4: Decodable {
-            var configurationMode: String?
-            var staticDefaultRouter: String?
-            var defaultRouter: String?
-            var staticAddressConfigurations: [Addr]?
-            var addresses: [Addr]?
-        }
-        struct Dev: Decodable { var name: String?; var IPv4: IPv4? }
-        struct Hostname: Decodable { var useDhcpHostname: Bool?; var staticHostname: String?; var hostname: String? }
-        struct Resolver: Decodable {
-            var useDhcpResolverInfo: Bool?
-            var staticNameServers: [String]?
-            var nameServers: [String]?
-        }
-        struct System: Decodable { var hostname: Hostname?; var resolver: Resolver? }
-        struct Info: Decodable { var system: System?; var devices: [Dev]? }
-
-        let d: Info?
-        do {
-            d = try await jsonCall("network_settings.cgi", "getNetworkInfo", auth: true, as: Info.self)
-        } catch VapixError.notSupported {
-            return try await networkLegacy()
-        }
-        var cfg = NetworkConfig()
-        if let dev = d?.devices?.first {
-            if let n = nonEmpty(dev.name) { cfg.deviceName = n }
-            let v4 = dev.IPv4
-            cfg.dhcp = v4?.configurationMode != "static"
-            if !cfg.dhcp, let a = v4?.staticAddressConfigurations?.first {
-                cfg.address = a.address ?? ""
-                cfg.prefix = a.prefixLength ?? 24
-            } else if let a = v4?.addresses?.first(where: { !isLinkLocal($0.address ?? "") }) {
-                cfg.address = a.address ?? ""
-                cfg.prefix = a.prefixLength ?? 24
-            }
-            cfg.gateway = nonEmpty(v4?.staticDefaultRouter) ?? v4?.defaultRouter ?? ""
-        }
-        let h = d?.system?.hostname
-        cfg.hostnameFromDHCP = h?.useDhcpHostname ?? false
-        cfg.hostname = nonEmpty(h?.staticHostname) ?? h?.hostname ?? ""
-        let r = d?.system?.resolver
-        cfg.dnsFromDHCP = r?.useDhcpResolverInfo ?? false
-        cfg.dns = r?.staticNameServers.flatMap { $0.isEmpty ? nil : $0 } ?? r?.nameServers ?? []
-        return cfg
-    }
-
-    /// Writes the configuration. The IP comes last because the device may no longer answer
-    /// at the old address afterwards.
-    public func setNetwork(_ cfg: NetworkConfig) async throws {
-        try cfg.validate()
-        if cfg.legacy { return try await setNetworkLegacy(cfg) }
-        try await setHostname(cfg)
-        var res: [String: Any] = ["useDhcpResolverInfo": cfg.dnsFromDHCP]
-        if !cfg.dnsFromDHCP { res["staticNameServers"] = cfg.dns }
-        try await jsonCall("network_settings.cgi", "setResolverConfiguration", params: res, auth: true)
-        var p: [String: Any] = ["deviceName": cfg.deviceName, "configurationMode": "dhcp"]
-        if !cfg.dhcp {
-            p["configurationMode"] = "static"
-            p["staticDefaultRouter"] = cfg.gateway
-            p["staticAddressConfigurations"] = [["address": cfg.address, "prefixLength": cfg.prefix]]
-        }
-        do {
-            try await jsonCall("network_settings.cgi", "setIPv4AddressConfiguration", params: p, auth: true)
-        } catch where Self.isDisconnect(error) {}
-    }
-
-    /// Sets the host name and checks that the device applied it. Some AXIS OS 9 versions
-    /// do not know setHostnameConfiguration or ignore it → param.cgi.
-    private func setHostname(_ cfg: NetworkConfig) async throws {
-        var jsonError: Error?
-        do {
-            try await jsonCall("network_settings.cgi", "setHostnameConfiguration",
-                               params: ["useDhcpHostname": cfg.hostnameFromDHCP, "staticHostname": cfg.hostname],
-                               auth: true)
-            if await hostnameApplied(cfg) { return }
-        } catch let e as VapixError where e.isAuth {
-            throw e
-        } catch {
-            jsonError = error
-        }
-        do {
-            try await setHostnameParam(cfg)
-        } catch {
-            throw VapixError.failed(tr(format: "Host name: %@", (jsonError ?? error).localizedDescription))
-        }
-        if !(await hostnameApplied(cfg)) {
-            throw VapixError.failed(tr(format: "The device did not apply the host name “%@”", cfg.hostname))
-        }
-    }
-
-    /// Reads the host name back (not readable = treat as applied).
-    private func hostnameApplied(_ cfg: NetworkConfig) async -> Bool {
-        if cfg.hostnameFromDHCP { return true }
-        guard let got = try? await network() else { return true }
-        return got.hostname.caseInsensitiveCompare(cfg.hostname) == .orderedSame
-    }
-
-    private func setHostnameParam(_ cfg: NetworkConfig) async throws {
-        try await paramUpdate([("Network.HostName", cfg.hostname),
-                               ("Network.VolatileHostName.ObtainFromDHCP", yesNo(cfg.hostnameFromDHCP))])
-    }
-
-    private func networkLegacy() async throws -> NetworkConfig {
-        let p = try await params("Network").reduce(into: [String: String]()) {
-            $0[String($1.key.trimmingPrefix("Network."))] = $1.value
-        }
-        var cfg = NetworkConfig(legacy: true)
-        cfg.dhcp = p["BootProto"] != "none"
-        cfg.address = p["IPAddress"] ?? ""
-        cfg.prefix = (try? parsePrefix(p["SubnetMask"] ?? "")) ?? 0
-        cfg.gateway = p["DefaultRouter"] ?? ""
-        cfg.hostname = p["HostName"] ?? ""
-        cfg.hostnameFromDHCP = p["VolatileHostName.ObtainFromDHCP"] != "no"
-        cfg.dnsFromDHCP = p["Resolver.ObtainFromDHCP"] != "no"
-        cfg.dns = ["Resolver.NameServer1", "Resolver.NameServer2"].compactMap { nonEmpty(p[$0]) }
-        return cfg
-    }
-
-    private func setNetworkLegacy(_ cfg: NetworkConfig) async throws {
-        // Host name first and separately so it can be checked before the IP changes
-        do {
-            try await setHostnameParam(cfg)
-        } catch {
-            throw VapixError.failed(tr(format: "Host name: %@", error.localizedDescription))
-        }
-        if !(await hostnameApplied(cfg)) {
-            throw VapixError.failed(tr(format: "The device did not apply the host name “%@”", cfg.hostname))
-        }
-        var q = [("Network.Resolver.ObtainFromDHCP", yesNo(cfg.dnsFromDHCP)),
-                 ("Network.BootProto", cfg.dhcp ? "dhcp" : "none"),
-                 ("Network.Resolver.NameServer1", cfg.dns.first ?? ""),
-                 ("Network.Resolver.NameServer2", cfg.dns.dropFirst().first ?? "")]
-        if !cfg.dhcp {
-            q += [("Network.IPAddress", cfg.address),
-                  ("Network.SubnetMask", prefixToMask(cfg.prefix)),
-                  ("Network.DefaultRouter", cfg.gateway)]
-        }
-        do {
-            try await paramUpdate(q)
-        } catch where Self.isDisconnect(error) {}
-    }
-
-    // MARK: - Time
-
-    /// Sets the time zone (IANA, e.g. “Europe/Vienna”) and/or the current time.
-    public func setTime(timeZone: String? = nil, syncNow: Bool = false) async throws {
-        if let tz = timeZone, !tz.isEmpty {
-            try await jsonCall("time.cgi", "setTimeZone", params: ["timeZone": tz], auth: true)
-        }
-        guard syncNow else { return }
-        let now = Date()
-        let iso = ISO8601DateFormatter()
-        iso.timeZone = TimeZone(identifier: "UTC")
-        do {
-            try await jsonCall("time.cgi", "setDateTime", params: ["dateTime": iso.string(from: now)], auth: true)
-        } catch VapixError.notSupported { // older firmware
-            var cal = Calendar(identifier: .gregorian)
-            cal.timeZone = TimeZone(identifier: "UTC")!
-            let c = cal.dateComponents([.year, .month, .day, .hour, .minute, .second], from: now)
-            let q = "action=set&year=\(c.year!)&month=\(c.month!)&day=\(c.day!)&hour=\(c.hour!)&minute=\(c.minute!)&second=\(c.second!)"
-            _ = try await request("GET", "/axis-cgi/date.cgi?" + q, auth: true)
-        }
-    }
-
-    // MARK: - NTP
-
-    /// Reads the NTP configuration.
-    public func ntp() async throws -> NTPConfig {
-        struct Client: Decodable {
-            var enabled: Bool?
-            var serversSource: String?
-            var staticServers: [String]?
-            var servers: [String]?
-            var synced: Bool?
-        }
-        // Depending on the firmware the fields are directly in “data” or under “client”.
-        struct Info: Decodable {
-            var flat: Client
-            var client: Client?
-            enum K: CodingKey { case client }
-            init(from d: Decoder) throws {
-                flat = try Client(from: d)
-                client = try d.container(keyedBy: K.self).decodeIfPresent(Client.self, forKey: .client)
-            }
-        }
-        let d: Info?
-        do {
-            d = try await jsonCall("ntp.cgi", "getNTPInfo", auth: true, as: Info.self)
-        } catch VapixError.notSupported {
-            return try await ntpLegacy()
-        }
-        let c = d?.client ?? d?.flat
-        return NTPConfig(enabled: c?.enabled ?? true,
-                         fromDHCP: c?.serversSource?.caseInsensitiveCompare("DHCP") == .orderedSame,
-                         servers: c?.staticServers ?? [], active: c?.servers ?? [],
-                         synced: c?.synced ?? d?.flat.synced)
-    }
-
-    /// Writes the NTP configuration.
-    public func setNTP(_ cfg: NTPConfig) async throws {
-        try cfg.validate()
-        if cfg.legacy { return try await setNTPLegacy(cfg) }
-        let p: [String: Any] = ["enabled": cfg.enabled, "serversSource": cfg.fromDHCP ? "DHCP" : "static",
-                                "staticServers": cfg.servers]
-        do {
-            try await jsonCall("ntp.cgi", "setNTPClientConfiguration", params: p, auth: true)
-        } catch VapixError.notSupported {
-            try await setNTPLegacy(cfg)
-        }
-    }
-
-    private func ntpLegacy() async throws -> NTPConfig {
-        let p = try await params("Time")
-        return NTPConfig(enabled: p["Time.SyncSource"]?.caseInsensitiveCompare("NTP") == .orderedSame,
-                         fromDHCP: p["Time.ObtainFromDHCP"] == "yes",
-                         servers: (p["Time.NTP.Server"] ?? "").split(whereSeparator: { $0 == "," || $0 == " " }).map(String.init),
-                         legacy: true)
-    }
-
-    private func setNTPLegacy(_ cfg: NTPConfig) async throws {
-        var q = [("Time.SyncSource", cfg.enabled ? "NTP" : "None"), ("Time.ObtainFromDHCP", yesNo(cfg.fromDHCP))]
-        if let s = cfg.servers.first { q.append(("Time.NTP.Server", s)) } // old firmware knows only one server
-        try await paramUpdate(q)
-    }
-
-    // MARK: - Preview
-
-    /// Fetches a JPEG still image. `width > 0` requests a matching resolution; if the device
-    /// rejects it, the default resolution is used.
-    public func snapshot(width: Int = 0) async throws -> Data {
-        let path = "/axis-cgi/jpg/image.cgi"
-        if width > 0 {
-            do {
-                let d = try await request("GET", "\(path)?resolution=\(width)x\(width * 9 / 16)", auth: true).data
-                if isJPEG(d) { return d }
-            } catch let e as VapixError where e.isAuth {
-                throw e
-            } catch {}
-        }
-        let d = try await request("GET", path, auth: true).data
-        guard isJPEG(d) else {
-            throw VapixError.failed(tr("The device returned no image (camera disabled or no video channel?)"))
-        }
-        return d
-    }
-
-    // MARK: - Other
-
-    /// Restarts the device.
-    public func restart() async throws {
-        do {
-            _ = try await request("GET", "/axis-cgi/restart.cgi", auth: true)
-        } catch where Self.isDisconnect(error) {}
-    }
-
-    /// Factory defaults (users, passwords, all settings) and restart. `keepNetwork` keeps
-    /// the IP settings (factorydefault.cgi); otherwise everything is reset
-    /// (hardfactorydefault.cgi) – afterwards DHCP or 192.168.0.90.
-    public func factoryReset(keepNetwork: Bool) async throws {
-        let path = keepNetwork ? "/axis-cgi/factorydefault.cgi" : "/axis-cgi/hardfactorydefault.cgi"
-        do {
-            _ = try await request("GET", path, auth: true)
-        } catch where Self.isDisconnect(error) {}
+    /// Sets a new password for `account`. The client must be logged in as an administrator;
+    /// the account may be the logged-in one or another one.
+    public func changePassword(user account: String, password newPassword: String) async throws {
+        let form = formBody([("action", "update"), ("user", account), ("pwd", newPassword)])
+        let data = try await request("POST", "/axis-cgi/pwdgrp.cgi", body: form, contentType: formType, auth: true).data
+        if containsError(data) { throw VapixError.failed(text(data)) }
     }
 
     // MARK: - HTTP
 
-    /// Chooses the protocol on the first call.
-    private func baseURL() async throws -> String {
+    /// Chooses address and protocol on the first call. A manual URL's scheme and HTTPS port
+    /// take precedence; otherwise HTTPS is detected.
+    func baseURL() async throws -> String {
         if let base { return base }
-        let h = host.contains(":") ? "[\(host)]" : host
+        let target = await pickTarget()
+        let h = urlHost(target)
         let b: String
-        let ok = await HTTPSProbe.probe(host: host, port: httpsPort)
-        if ok {
+        var ok = false
+        switch scheme {
+        case "https":
+            ok = true
             b = "https://\(h):\(httpsPort)"
-        } else if httpsOnly {
-            throw VapixError.noHTTPS
-        } else {
+        case "http":
+            if httpsOnly { throw VapixError.noHTTPS }
             b = "http://\(h):\(port)"
+        default:
+            ok = await HTTPSProbe.probe(host: target, port: httpsPort)
+            if ok {
+                b = "https://\(h):\(httpsPort)"
+            } else if httpsOnly {
+                throw VapixError.noHTTPS
+            } else {
+                b = "http://\(h):\(port)"
+            }
         }
         base = b
         secure = ok
         return b
     }
 
-    private func request(_ method: String, _ path: String, body: Data? = nil, contentType: String? = nil,
-                         auth: Bool) async throws -> (status: Int, data: Data) {
+    /// The address to dial: the candidate that answered last, otherwise the first one whose
+    /// port accepts a connection (2 s each, the last one gets the full time). Without
+    /// candidates the device's own address.
+    private func pickTarget() async -> String {
+        guard candidates.count > 1 else { return candidates.first ?? host }
+        if let picked, !failedCandidates.contains(picked) { return picked }
+        var order = candidates.filter { !failedCandidates.contains($0) }
+        if order.isEmpty {
+            failedCandidates = []
+            order = candidates
+        }
+        for (i, c) in order.enumerated() {
+            let last = i == order.count - 1
+            if last { picked = c; return c }
+            let p = scheme == "http" ? port : (scheme == "https" ? httpsPort : nil)
+            let reachable: Bool
+            if let p {
+                reachable = await HTTPSProbe.connect(host: c, port: p, tls: false, timeout: 2)
+            } else {
+                // Protocol still unknown: either port is fine
+                async let s = HTTPSProbe.connect(host: c, port: httpsPort, tls: false, timeout: 2)
+                async let h = HTTPSProbe.connect(host: c, port: port, tls: false, timeout: 2)
+                let (a, b) = await (s, h)
+                reachable = a || b
+            }
+            if reachable { picked = c; return c }
+        }
+        return host
+    }
+
+    /// Sends a request incl. digest/basic authentication. The status code is mapped to errors.
+    func request(_ method: String, _ path: String, body: Data? = nil, contentType: String? = nil,
+                 auth: Bool, timeout: TimeInterval = 8) async throws -> (status: Int, data: Data) {
+        let (data, resp) = try await send(method, path, auth: auth, timeout: timeout) { req in
+            req.httpBody = body
+            if let contentType { req.setValue(contentType, forHTTPHeaderField: "Content-Type") }
+        }
+        try Self.check(resp.statusCode, path)
+        return (resp.statusCode, data)
+    }
+
+    static func check(_ code: Int, _ path: String) throws {
+        switch code {
+        case 401: throw VapixError.auth
+        case 403: throw VapixError.forbidden
+        case 404: throw VapixError.notSupported
+        case 400...: throw VapixError.http(status: code, path: path)
+        default: break
+        }
+    }
+
+    /// Performs the request with authentication and returns body and response without
+    /// checking the status. `prepare` sets body and headers (called for every attempt).
+    /// A candidate address that refuses the connection is skipped once.
+    func send(_ method: String, _ path: String, auth: Bool, timeout: TimeInterval = 8,
+              prepare: (inout URLRequest) -> Void) async throws -> (Data, HTTPURLResponse) {
+        do {
+            return try await sendOnce(method, path, auth: auth, timeout: timeout, prepare: prepare)
+        } catch let e as URLError where candidates.count > 1 && Self.isConnectFailure(e) {
+            if let picked { failedCandidates.insert(picked) }
+            picked = nil
+            base = nil
+            return try await sendOnce(method, path, auth: auth, timeout: timeout, prepare: prepare)
+        }
+    }
+
+    private func sendOnce(_ method: String, _ path: String, auth: Bool, timeout: TimeInterval,
+                          prepare: (inout URLRequest) -> Void) async throws -> (Data, HTTPURLResponse) {
         let base = try await baseURL()
         guard let url = URL(string: base + path) else { throw VapixError.failed(tr(format: "Invalid address %@", base + path)) }
 
-        func send(_ authorization: String?) async throws -> (Data, HTTPURLResponse) {
-            var req = URLRequest(url: url, timeoutInterval: 8)
+        func once(_ authorization: String?) async throws -> (Data, HTTPURLResponse) {
+            var req = URLRequest(url: url, timeoutInterval: timeout)
             req.httpMethod = method
-            req.httpBody = body
-            if let contentType { req.setValue(contentType, forHTTPHeaderField: "Content-Type") }
+            prepare(&req)
             if let authorization { req.setValue(authorization, forHTTPHeaderField: "Authorization") }
             let (data, resp) = try await VapixSession.shared.data(for: req)
             guard let http = resp as? HTTPURLResponse else { throw VapixError.invalidResponse(path) }
@@ -486,27 +344,36 @@ public actor VapixClient {
             authorization = ch.authorization(method: method, uri: path, user: user, password: password)
             challenge = ch
         }
-        var (data, resp) = try await send(authorization)
+        var (data, resp) = try await once(authorization)
         if resp.statusCode == 401 && useAuth {
             let headers = resp.value(forHTTPHeaderField: "WWW-Authenticate").map { [$0] } ?? []
             guard var ch = AuthChallenge.best(from: headers) else { throw VapixError.auth }
             authorization = ch.authorization(method: method, uri: path, user: user, password: password)
             challenge = ch
-            (data, resp) = try await send(authorization)
+            (data, resp) = try await once(authorization)
         }
-        switch resp.statusCode {
-        case 401: throw VapixError.auth
-        case 403: throw VapixError.forbidden
-        case 404: throw VapixError.notSupported
-        case 400...: throw VapixError.http(status: resp.statusCode, path: path)
-        default: return (resp.statusCode, data)
+        return (data, resp)
+    }
+
+    /// Authorization header for a request built elsewhere (streams, uploads); primes the
+    /// digest challenge with a cheap request if none is known yet.
+    func authorizationHeader(method: String, path: String) async throws -> String? {
+        guard !user.isEmpty else { return nil }
+        if challenge == nil {
+            _ = try? await request("GET", "/axis-cgi/pwdgrp.cgi?action=get", auth: true)
         }
+        guard var ch = challenge else { return nil }
+        let a = ch.authorization(method: method, uri: path, user: user, password: password)
+        challenge = ch
+        return a
     }
 
     @discardableResult
-    private func jsonCall<T: Decodable>(_ cgi: String, _ method: String, params: [String: Any]? = nil,
-                                        auth: Bool, as: T.Type = Empty.self) async throws -> T? {
-        var req: [String: Any] = ["apiVersion": "1.0", "method": method]
+    func jsonCall<T: Decodable>(_ cgi: String, _ method: String, params: [String: Any]? = nil,
+                                auth: Bool, version: String = "1.0", as: T.Type = Empty.self) async throws -> T? {
+        // “context” is optional according to VAPIX, but some firmware (e.g. P3225-VE Mk II)
+        // rejects systemready.cgi without it with “Invalid POST data”.
+        var req: [String: Any] = ["apiVersion": version, "context": "ip-tool-for-axis", "method": method]
         if let params { req["params"] = params }
         let body = try JSONSerialization.data(withJSONObject: req)
         let data = try await request("POST", "/axis-cgi/" + cgi, body: body, contentType: "application/json",
@@ -524,22 +391,28 @@ public actor VapixClient {
     }
 
     /// Reads param.cgi groups; keys without the “root.” prefix.
-    private func params(_ groups: String) async throws -> [String: String] {
+    func params(_ groups: String) async throws -> [String: String] {
         let data = try await request("GET", "/axis-cgi/param.cgi?action=list&group=" + percentEncode(groups),
                                      auth: true).data
         return parseParamList(text(data))
     }
 
-    private func paramUpdate(_ values: [(String, String)]) async throws {
+    func paramUpdate(_ values: [(String, String)]) async throws {
         let data = try await request("GET", "/axis-cgi/param.cgi?" + formEncode([("action", "update")] + values),
                                      auth: true).data
         if containsError(data) { throw VapixError.failed(text(data)) }
     }
 
-    /// Connection dropped during a restart/address change – counts as success.
+    /// Connection dropped during a restart/address change – counts as success. A refused
+    /// connection does not: the request never arrived.
     static func isDisconnect(_ error: Error) -> Bool {
         guard let e = error as? URLError else { return false }
-        return [.timedOut, .networkConnectionLost].contains(e.code)
+        return [.timedOut, .networkConnectionLost, .badServerResponse, .cannotParseResponse].contains(e.code)
+    }
+
+    /// The connection could not be established (the request was not sent).
+    public static func isConnectFailure(_ e: URLError) -> Bool {
+        [.cannotConnectToHost, .cannotFindHost, .notConnectedToInternet, .dnsLookupFailed].contains(e.code)
     }
 
     struct Empty: Decodable {}
@@ -547,19 +420,19 @@ public actor VapixClient {
 
 // MARK: - Helpers
 
-private let formType = "application/x-www-form-urlencoded"
+let formType = "application/x-www-form-urlencoded"
 
 /// Response of the JSON APIs: `{"data": …}` or `{"error": {"code": …, "message": …}}`
-private struct JSONEnvelope<T: Decodable>: Decodable {
+struct JSONEnvelope<T: Decodable>: Decodable {
     struct APIError: Decodable { var code: Int?; var message: String? }
     var data: T?
     var error: APIError?
 }
 
-private func nonEmpty(_ s: String?) -> String? { s?.isEmpty == false ? s : nil }
-private func yesNo(_ b: Bool) -> String { b ? "yes" : "no" }
-private func text(_ d: Data) -> String { String(decoding: d, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) }
-private func containsError(_ d: Data) -> Bool { text(d).lowercased().contains("error") }
+func nonEmpty(_ s: String?) -> String? { s?.isEmpty == false ? s : nil }
+func yesNo(_ b: Bool) -> String { b ? "yes" : "no" }
+func text(_ d: Data) -> String { String(decoding: d, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) }
+func containsError(_ d: Data) -> Bool { text(d).lowercased().contains("error") }
 
 func isJPEG(_ d: Data) -> Bool { d.count > 3 && d[d.startIndex] == 0xFF && d[d.startIndex + 1] == 0xD8 }
 
@@ -586,7 +459,7 @@ func formEncode(_ pairs: [(String, String)]) -> String {
     pairs.map { "\(percentEncode($0.0))=\(percentEncode($0.1))" }.joined(separator: "&")
 }
 
-private func formBody(_ pairs: [(String, String)]) -> Data {
+func formBody(_ pairs: [(String, String)]) -> Data {
     Data(formEncode(pairs).utf8)
 }
 
@@ -595,6 +468,8 @@ private func formBody(_ pairs: [(String, String)]) -> Data {
 /// Shared session for all devices: no proxy (cameras are local), no cookies, no cache,
 /// no stored credentials. Certificates are accepted.
 enum VapixSession {
+    static let userAgent = "ip-tool-for-axis/\(AppVersion.string)"
+
     static let shared: URLSession = {
         let cfg = URLSessionConfiguration.ephemeral
         cfg.connectionProxyDictionary = [:]
@@ -604,6 +479,7 @@ enum VapixSession {
         cfg.urlCache = nil
         cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
         cfg.timeoutIntervalForRequest = 8
+        cfg.httpAdditionalHeaders = ["User-Agent": userAgent]
         return URLSession(configuration: cfg, delegate: TrustAllDelegate(), delegateQueue: nil)
     }()
 
@@ -617,14 +493,21 @@ enum VapixSession {
             // Do not answer 401 here – VapixClient does that with its own digest auth
             return (.performDefaultHandling, nil)
         }
+
+        // Talk to the device itself only: redirects (e.g. to a login page) are not followed
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest) async -> URLRequest? {
+            request.url?.host == task.originalRequest?.url?.host ? request : nil
+        }
     }
 }
 
 // MARK: - HTTPS detection
 
-/// Checks via TLS handshake whether a device speaks HTTPS; the result is cached for 2 minutes.
+/// Checks via TLS handshake whether a device speaks HTTPS; the result is cached for
+/// `Monitoring.checkInterval` like on Linux.
 enum HTTPSProbe {
-    private static let ttl: TimeInterval = 120
+    private static let ttl: TimeInterval = 10
     private static let cache = OSAllocatedUnfairLock(initialState: [String: (https: Bool, at: Date)]())
 
     static func probe(host: String, port: Int) async -> Bool {
@@ -632,7 +515,7 @@ enum HTTPSProbe {
         if let e = cache.withLock({ $0[key] }), Date().timeIntervalSince(e.at) < ttl {
             return e.https
         }
-        let ok = await handshake(host: host, port: port, timeout: 3)
+        let ok = await connect(host: host, port: port, tls: true, timeout: 3)
         if Task.isCancelled { return false } // cancelled – do not cache
         cache.withLock { $0[key] = (ok, Date()) }
         return ok
@@ -640,15 +523,22 @@ enum HTTPSProbe {
 
     static func clearCache() { cache.withLock { $0.removeAll() } }
 
-    private static func handshake(host: String, port: Int, timeout: TimeInterval) async -> Bool {
+    /// TCP connect (optionally with TLS handshake, certificate not checked) within `timeout`.
+    static func connect(host: String, port: Int, tls: Bool, timeout: TimeInterval) async -> Bool {
         guard let p = NWEndpoint.Port(rawValue: UInt16(clamping: port)) else { return false }
-        let tls = NWProtocolTLS.Options()
-        sec_protocol_options_set_min_tls_protocol_version(tls.securityProtocolOptions, .TLSv12)
-        sec_protocol_options_set_verify_block(tls.securityProtocolOptions, { _, _, done in done(true) },
-                                              .global())
         let tcp = NWProtocolTCP.Options()
-        tcp.connectionTimeout = Int(timeout)
-        let conn = NWConnection(host: NWEndpoint.Host(host), port: p, using: NWParameters(tls: tls, tcp: tcp))
+        tcp.connectionTimeout = max(1, Int(timeout.rounded(.up)))
+        let params: NWParameters
+        if tls {
+            let t = NWProtocolTLS.Options()
+            sec_protocol_options_set_min_tls_protocol_version(t.securityProtocolOptions, .TLSv12)
+            sec_protocol_options_set_verify_block(t.securityProtocolOptions, { _, _, done in done(true) }, .global())
+            params = NWParameters(tls: t, tcp: tcp)
+        } else {
+            params = NWParameters(tls: nil, tcp: tcp)
+        }
+        params.preferNoProxies = true
+        let conn = NWConnection(host: NWEndpoint.Host(host), port: p, using: params)
         let done = OSAllocatedUnfairLock(initialState: false)
         return await withTaskCancellationHandler {
             await withCheckedContinuation { (cont: CheckedContinuation<Bool, Never>) in

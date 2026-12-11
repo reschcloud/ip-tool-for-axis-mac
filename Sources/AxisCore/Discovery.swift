@@ -1,16 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Michael Resch
 // SPDX-License-Identifier: EUPL-1.2
 
+import Darwin
 import Foundation
-import Network
-import dnssd
-import os
 
-// Discovery runs on two tracks like AXIS IP Utility:
-//   - Bonjour/mDNS: NWBrowser for both service types, resolved with dns_sd (host name + IPv4)
-//   - SSDP/UPnP: multicast M-SEARCH now and then every 30 s
-// Every find is enriched afterwards (see Enrichment), throttled per address.
-// Reference: Linux internal/axis/discovery.go
+// Discovery runs on two tracks like AXIS IP Utility – Bonjour/mDNS (Bonjour.swift) and
+// SSDP/UPnP (SSDP.swift) – and then monitors every device continuously: ping every 2 s
+// (IPv4 first, IPv6 fallback for host names), VAPIX query every 10 s, IPv6 neighbors every
+// 10 s. Manual devices use the same pipeline (ADR 0002, 0006).
+// Reference: Linux internal/axis/discovery.go (Discover, discoverer)
 
 /// Something discovery reports.
 public enum DiscoveryEvent: Sendable, Equatable {
@@ -20,421 +18,421 @@ public enum DiscoveryEvent: Sendable, Equatable {
     case warning(String)
 }
 
+/// Throws `PingError`.
+public typealias PingFunction = @Sendable (String, Duration) async throws -> Duration
+public typealias ResolveFunction = @Sendable (String) async -> (v4: [String], v6: [String])?
+
 public struct DiscoveryOptions: Sendable {
     public var bonjour = true
     public var ssdp = true
     /// Enrich finds (model, factory state, HTTPS …)
     public var enrich = true
+    /// Ping, re-query and resolve devices continuously
+    public var monitor = true
+    /// Look up IPv6 addresses in the neighbor table
+    public var neighbors = true
     public var httpsOnly = false
     /// Only change in tests
     public var httpsPort = 443
-    public var ssdpInterval: Duration = .seconds(30)
+    public var ssdpInterval: Duration = Monitoring.checkInterval
     /// How long to collect SSDP responses per round
     public var ssdpListen: Duration = .seconds(4)
     /// Only change in tests
     public var ssdpHost = "239.255.255.250"
     public var ssdpPort: UInt16 = 1900
+    public var enrichInterval: TimeInterval = 10
+    public var pingInterval: Duration = Monitoring.pingInterval
+    /// Replaces ICMP in tests
+    public var ping: PingFunction?
+    /// Replaces DNS in tests
+    public var resolve: ResolveFunction?
 
     public init(bonjour: Bool = true, ssdp: Bool = true, enrich: Bool = true, httpsOnly: Bool = false) {
         self.bonjour = bonjour; self.ssdp = ssdp; self.enrich = enrich; self.httpsOnly = httpsOnly
     }
 }
 
+/// A running discovery. It stops when `stop()` is called or the event stream is no longer
+/// consumed.
+public final class DiscoverySession: Sendable {
+    public let events: AsyncStream<DiscoveryEvent>
+    private let discoverer: Discoverer
+    private let task: Task<Void, Never>
+
+    init(_ opts: DiscoveryOptions) {
+        let (stream, cont) = AsyncStream.makeStream(of: DiscoveryEvent.self)
+        let d = Discoverer(opts, out: cont)
+        let task = Task {
+            await d.run()
+            cont.finish()
+        }
+        cont.onTermination = { _ in task.cancel() }
+        events = stream
+        discoverer = d
+        self.task = task
+    }
+
+    /// Starts monitoring a device that discovery didn't find (manual input).
+    public func add(_ dev: AxisDevice) {
+        guard dev.online else { return }
+        Task { await discoverer.emit(dev) }
+    }
+
+    /// Stops monitoring a device (e.g. a removed manual entry).
+    public func forget(_ dev: AxisDevice) {
+        Task { await discoverer.forget(dev) }
+    }
+
+    public func stop() { task.cancel() }
+}
+
 public enum Discovery {
-    static let mdnsTypes = ["_axis-video._tcp", "_vapix-http._tcp"]
-    static let ssdpTargets = ["urn:axis-com:service:BasicService:1", "upnp:rootdevice"]
+    /// Starts discovery and monitoring.
+    public static func start(_ opts: DiscoveryOptions = DiscoveryOptions()) -> DiscoverySession {
+        DiscoverySession(opts)
+    }
 
     /// Searches until the stream is no longer consumed (or the consuming task is cancelled).
     public static func events(_ opts: DiscoveryOptions = DiscoveryOptions()) -> AsyncStream<DiscoveryEvent> {
-        AsyncStream { cont in
-            let task = Task {
-                await run(opts, cont)
-                cont.finish()
+        start(opts).events
+    }
+}
+
+/// Host name → IPv4 and global IPv6 addresses (getaddrinfo, 5 s); `nil` if not resolvable.
+public func resolveHost(_ host: String) async -> (v4: [String], v6: [String])? {
+    await withCheckedContinuation { (cont: CheckedContinuation<(v4: [String], v6: [String])?, Never>) in
+        let done = OSAllocatedUnfairLockBox()
+        DispatchQueue.global().async {
+            var hints = addrinfo()
+            hints.ai_socktype = SOCK_STREAM
+            var res: UnsafeMutablePointer<addrinfo>?
+            var v4: [String] = [], v6: [String] = []
+            if getaddrinfo(host, nil, &hints, &res) == 0, let first = res {
+                for p in sequence(first: first, next: { $0.pointee.ai_next }) {
+                    guard let sa = p.pointee.ai_addr, let a = sockaddrIP(sa)?.withoutZone else { continue }
+                    let s = a.description
+                    if a.is4 { if !v4.contains(s) { v4.append(s) } } else if a.isGlobalUnicast, !v6.contains(s) { v6.append(s) }
+                }
+                freeaddrinfo(res)
+                if done.first() { cont.resume(returning: (v4, v6)) }
+            } else if done.first() {
+                cont.resume(returning: nil)
             }
-            cont.onTermination = { _ in task.cancel() }
         }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 5) { if done.first() { cont.resume(returning: nil) } }
+    }
+}
+
+/// A flag that is true exactly once (for racing continuations).
+final class OSAllocatedUnfairLockBox: Sendable {
+    private let lock = OSAllocatedUnfairLock(initialState: false)
+    func first() -> Bool { lock.withLock { d in defer { d = true }; return !d } }
+}
+
+import os
+
+/// The monitoring state. All mutation happens on the actor; network work runs in child tasks.
+actor Discoverer {
+    /// The address a device is monitored at (ping, query).
+    struct Target {
+        var serial = ""
+        /// Address or host name
+        var ip = ""
+        var port = 0
+        var scheme = ""
+        var httpsPort = 0
+        var online = false
+        var source = ""
+        /// Ping candidates, IPv4 first, then IPv6
+        var pingIPs: [String] = []
+        var resolvedIPv4 = ""
+        var resolvedIPv6: [String] = []
+        var iface = ""
+        var resolvedAt: Date?
+        var resolving = false
+        /// Consecutive failed lookups
+        var resolveFail = 0
+        var resolveFailed = false
+        var remote4: Bool?
+        var remote6: Bool?
+
+        var isHost: Bool { IPAddr(ip) == nil }
     }
 
-    private static func run(_ opts: DiscoveryOptions, _ out: AsyncStream<DiscoveryEvent>.Continuation) async {
-        let (finds, findsCont) = AsyncStream.makeStream(of: AxisDevice.self)
-        let emit: @Sendable (AxisDevice) -> Void = { dev in
-            out.yield(.device(dev))
-            findsCont.yield(dev)
-        }
-        let warn: @Sendable (String) -> Void = { out.yield(.warning($0)) }
+    private let opts: DiscoveryOptions
+    private let out: AsyncStream<DiscoveryEvent>.Continuation
+    private let jobs: AsyncStream<@Sendable () async -> Void>
+    private let jobsCont: AsyncStream<@Sendable () async -> Void>.Continuation
+    private var targets: [String: Target] = [:]
+    private var enrichedAt: [String: Date] = [:]
+    private var enriching = Set<String>()
+    private var enrichQueue: [AxisDevice] = []
+    private var enrichActive = 0
+    private var ifaces = Set<String>()
+    private var pingWarned = false
+    private static let maxEnrich = 16
 
+    init(_ opts: DiscoveryOptions, out: AsyncStream<DiscoveryEvent>.Continuation) {
+        self.opts = opts
+        self.out = out
+        (jobs, jobsCont) = AsyncStream.makeStream(of: (@Sendable () async -> Void).self)
+    }
+
+    func run() async {
+        let jobs = self.jobs
+        let opts = self.opts
         await withTaskGroup(of: Void.self) { group in
+            // Network work of the actor runs here, so cancelling discovery cancels it too
+            group.addTask {
+                await withTaskGroup(of: Void.self) { inner in
+                    for await job in jobs { inner.addTask(operation: job) }
+                }
+            }
+            let emit: @Sendable (AxisDevice) -> Void = { dev in Task { await self.emit(dev) } }
+            let warn: @Sendable (String) -> Void = { [out] in out.yield(.warning($0)) }
             if opts.bonjour {
-                for type in mdnsTypes {
-                    group.addTask { await browse(type, emit: emit, warn: warn) }
+                for type in Bonjour.types {
+                    group.addTask { await Bonjour.browse(type, emit: emit, warn: warn) }
                 }
             }
             if opts.ssdp {
                 group.addTask {
                     while !Task.isCancelled {
-                        await ssdpRound(opts, emit: emit, warn: warn)
+                        await SSDP.round(host: opts.ssdpHost, port: opts.ssdpPort, listen: opts.ssdpListen,
+                                         emit: emit, warn: warn)
                         try? await Task.sleep(for: opts.ssdpInterval)
                     }
                 }
             }
-            // Enrichment of every find, at most every 30 s per address
-            group.addTask {
-                await withTaskGroup(of: Void.self) { enrichers in
-                    var throttle = EnrichThrottle()
-                    for await dev in finds {
-                        guard opts.enrich, dev.online, throttle.due(dev) else { continue }
-                        enrichers.addTask {
-                            if let upd = await Enrichment.enrich(dev, httpsOnly: opts.httpsOnly,
-                                                                 httpsPort: opts.httpsPort) {
-                                out.yield(.device(upd))
-                            }
-                        }
+            if opts.monitor {
+                group.addTask {
+                    while !Task.isCancelled {
+                        try? await Task.sleep(for: opts.pingInterval)
+                        if Task.isCancelled { break }
+                        await self.monitorTick()
+                    }
+                }
+            }
+            if opts.neighbors {
+                group.addTask {
+                    var wait: Duration = .seconds(2) // find devices (and thus interfaces) first
+                    while !Task.isCancelled {
+                        try? await Task.sleep(for: wait)
+                        if Task.isCancelled { break }
+                        wait = await self.neighborTick() ? Monitoring.checkInterval : .seconds(2)
                     }
                 }
             }
             await group.waitForAll()
         }
-        findsCont.finish()
+        jobsCont.finish()
     }
 
-    // MARK: - Bonjour
+    private func spawn(_ job: @escaping @Sendable () async -> Void) { jobsCont.yield(job) }
 
-    /// Browses one service type until cancelled.
-    private static func browse(_ type: String, emit: @escaping @Sendable (AxisDevice) -> Void,
-                               warn: @escaping @Sendable (String) -> Void) async {
-        let browser = NWBrowser(for: .bonjourWithTXTRecord(type: type, domain: nil), using: NWParameters())
-        let warned = OSAllocatedUnfairLock(initialState: false)
-        browser.stateUpdateHandler = { state in
-            let message: String?
-            switch state {
-            case let .waiting(e) where e == .dns(DNSServiceErrorType(kDNSServiceErr_PolicyDenied)):
-                message = tr("Local network access denied – allow it in System Settings › Privacy & Security › Local Network")
-            case let .failed(e):
-                message = tr(format: "Bonjour/mDNS not available: %@", e.localizedDescription)
-            default:
-                message = nil
-            }
-            if let message, warned.withLock({ w in defer { w = true }; return !w }) { warn(message) }
+    private func found(_ d: AxisDevice) { out.yield(.device(d)) }
+
+    func emit(_ dev: AxisDevice) {
+        if !dev.iface.isEmpty { ifaces.insert(dev.iface) }
+        track(dev)
+        found(dev)
+        if !dev.ip.isEmpty { enrichSoon(dev) }
+    }
+
+    func forget(_ dev: AxisDevice) {
+        targets[dev.key] = nil
+        if !dev.serial.isEmpty { targets[dev.ip] = nil }
+    }
+
+    /// Remembers the address to monitor (routable before link-local, like `AxisDevice.merge`).
+    private func track(_ dev: AxisDevice) {
+        let key = dev.key
+        guard !key.isEmpty else { return }
+        if targets[key] == nil {
+            guard !dev.gone && dev.online else { return }
+            targets[key] = Target(serial: dev.serial, scheme: dev.scheme, httpsPort: dev.httpsPort, source: dev.source)
         }
-        browser.browseResultsChangedHandler = { _, changes in
-            for change in changes {
-                switch change {
-                case let .added(result):
-                    guard let svc = BonjourService(result) else { continue }
-                    Task { if let dev = await svc.resolve() { emit(dev) } }
-                case let .removed(result):
-                    guard let svc = BonjourService(result) else { continue }
-                    let (label, mac) = splitServiceName(svc.name)
-                    let serial = normMAC(mac)
-                    if !serial.isEmpty {
-                        emit(AxisDevice(serial: serial, name: label, online: false, source: "mDNS"))
-                    }
-                default:
-                    break
+        var t = targets[key]!
+        if dev.gone { t.online = false } else if dev.online { t.online = true }
+        if !dev.ip.isEmpty && !(isAnyLinkLocal(dev.ip) && !t.ip.isEmpty && !isAnyLinkLocal(t.ip)) {
+            if t.ip != dev.ip {
+                t.pingIPs = []; t.resolvedIPv4 = ""; t.resolvedIPv6 = []; t.iface = ""
+                t.resolvedAt = nil; t.resolving = false; t.resolveFail = 0; t.resolveFailed = false
+                t.remote4 = nil; t.remote6 = nil
+            }
+            t.ip = dev.ip
+            t.port = dev.port
+        }
+        if !dev.scheme.isEmpty { t.scheme = dev.scheme }
+        if dev.httpsPort != 0 { t.httpsPort = dev.httpsPort }
+        if !dev.serial.isEmpty { t.serial = dev.serial }
+        if let r = dev.remoteIPv4 { t.remote4 = r }
+        if let r = dev.remoteIPv6 { t.remote6 = r }
+        if let r = dev.resolveFailed { t.resolveFailed = r }
+        targets[key] = t
+        // Device was known only by address before (SSDP) → don't monitor it twice
+        if !dev.serial.isEmpty && !dev.ip.isEmpty, let old = targets[dev.ip], old.serial.isEmpty, dev.ip != key {
+            targets[dev.ip] = nil
+        }
+    }
+
+    /// Queries `dev` if the last query of this address is older than the enrich interval.
+    private func enrichSoon(_ dev: AxisDevice) {
+        guard opts.enrich else { return }
+        let ep = dev.endpoint
+        if enriching.contains(ep) { return }
+        if let t = enrichedAt[ep], Date().timeIntervalSince(t) < opts.enrichInterval { return }
+        enrichedAt[ep] = Date()
+        enriching.insert(ep)
+        enrichQueue.append(dev)
+        startEnrichments()
+    }
+
+    private func startEnrichments() {
+        while enrichActive < Self.maxEnrich, !enrichQueue.isEmpty {
+            let dev = enrichQueue.removeFirst()
+            enrichActive += 1
+            let opts = self.opts
+            spawn {
+                let upd = await Enrichment.enrich(dev, httpsOnly: opts.httpsOnly, httpsPort: opts.httpsPort)
+                await self.enriched(dev, upd)
+            }
+        }
+    }
+
+    private func enriched(_ dev: AxisDevice, _ upd: AxisDevice?) {
+        enrichActive -= 1
+        enriching.remove(dev.endpoint)
+        startEnrichments()
+        guard let upd else { return }
+        if !upd.serial.isEmpty {
+            // Let the neighbor table find IPv6 addresses for manual IP targets too
+            for (k, t) in targets where t.ip == dev.ip && (dev.port == 0 || t.port == dev.port) {
+                targets[k]!.serial = upd.serial
+            }
+        }
+        found(upd)
+    }
+
+    /// One monitoring round: resolve host names, re-query, ping.
+    func monitorTick() {
+        let now = Date()
+        for (key, t) in targets where !t.ip.isEmpty {
+            let isHost = t.isHost
+            if isHost && !t.resolving && (t.resolvedAt.map { now.timeIntervalSince($0) >= Monitoring.resolveTTL } ?? true) {
+                targets[key]!.resolving = true
+                let host = t.ip
+                let resolve = opts.resolve ?? { await resolveHost($0) }
+                spawn {
+                    let r = await resolve(host)
+                    await self.resolved(key: key, host: host, r)
                 }
             }
-        }
-        browser.start(queue: .global())
-        await withTaskCancellationHandler {
-            // Runs until discovery is cancelled
-            while !Task.isCancelled { try? await Task.sleep(for: .seconds(3600)) }
-        } onCancel: {
-            browser.cancel()
+            var dev = update(for: t)
+            dev.online = true
+            enrichSoon(dev)
+            let cands = isHost ? t.pingIPs : [t.ip]
+            if cands.isEmpty {
+                // Host name not resolved (yet): report the state without a sign of life.
+                found(update(for: t))
+                continue
+            }
+            let ping: PingFunction = opts.ping ?? { addr, timeout in try await Ping.ping(addr, timeout: timeout) }
+            spawn {
+                let r = await Ping.pingAny(cands, timeout: Monitoring.pingTimeout, using: ping)
+                await self.pinged(t, r)
+            }
         }
     }
 
-    // MARK: - SSDP
+    /// An update with the monitored address and what is known about it.
+    private func update(for t: Target) -> AxisDevice {
+        var u = AxisDevice(serial: t.serial, ip: t.ip, port: t.port, source: t.source, scheme: t.scheme,
+                           httpsPort: t.httpsPort, iface: t.iface, ipv6: t.resolvedIPv6)
+        u.resolvedIPv4 = t.resolvedIPv4
+        u.resolveFailed = t.isHost ? t.resolveFailed : nil
+        u.remoteIPv4 = t.remote4
+        u.remoteIPv6 = t.remote6
+        return u
+    }
 
-    private static func ssdpRound(_ opts: DiscoveryOptions, emit: @escaping @Sendable (AxisDevice) -> Void,
-                                  warn: @escaping @Sendable (String) -> Void) async {
-        let responses: [SSDPResponse]
-        do {
-            responses = try await ssdpSearch(host: opts.ssdpHost, port: opts.ssdpPort, listen: opts.ssdpListen)
-        } catch {
-            warn(tr(format: "SSDP: %@", error.localizedDescription))
+    private func pinged(_ t: Target, _ r: (rtt: Duration?, used: String, noReply: Bool, error: PingError?)) {
+        var u = update(for: t)
+        if let e = r.error, !r.noReply {
+            if !pingWarned {
+                pingWarned = true
+                let msg = if case let .failed(m) = e { m } else { "" }
+                out.yield(.warning(tr(format: "Ping not possible (%@) – reachability via HTTP only", msg)))
+            }
+            found(u) // still report the resolved addresses/route: they don't depend on ping
             return
         }
-        var seen = Set<String>()
-        await withTaskGroup(of: Void.self) { group in
-            for r in responses {
-                let h = parseSSDP(r.message)
-                guard let loc = h["location"], !loc.isEmpty, !seen.contains(loc) else { continue }
-                let hint = ((h["server"] ?? "") + (h["st"] ?? "") + (h["usn"] ?? "")).lowercased()
-                guard hint.contains("axis") || isAxisOUI(normMAC(h["usn"] ?? "")) else { continue }
-                seen.insert(loc)
-                group.addTask { emit(await ssdpFetch(ip: r.from, location: loc)) }
-            }
+        let now = Date()
+        u.pingAt = now
+        u.ping = r.rtt
+        u.pingAddr = r.used
+        if r.rtt != nil {
+            u.online = true
+            u.lastSeen = now
         }
+        found(u)
     }
 
-    /// Loads the device description, but only from the responding device itself.
-    private static func ssdpFetch(ip: String, location: String) async -> AxisDevice {
-        var dev = AxisDevice(ip: ip, port: 80, online: true, source: "SSDP")
-        guard let url = URL(string: location), url.host == ip else { return dev }
-        var req = URLRequest(url: url, timeoutInterval: 3)
-        req.httpMethod = "GET"
-        guard let (data, _) = try? await VapixSession.shared.data(for: req),
-              let desc = parseRootDesc(data) else { return dev }
-        dev.name = desc.friendlyName
-        dev.model = desc.modelName
-        dev.serial = normMAC(desc.serialNumber)
-        if let p = URL(string: desc.presentationURL)?.port { dev.port = p }
-        return dev
-    }
-
-    struct SSDPResponse: Sendable {
-        var from: String
-        var message: String
-    }
-
-    /// Sends M-SEARCH and collects the responses for `listen`. Blocking socket on a worker thread.
-    static func ssdpSearch(host: String, port: UInt16, listen: Duration) async throws -> [SSDPResponse] {
-        let cancelled = OSAllocatedUnfairLock(initialState: false)
-        return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { cont in
-                DispatchQueue.global().async {
-                    cont.resume(with: Result { try ssdpSearchBlocking(host: host, port: port, listen: listen,
-                                                                       cancelled: { cancelled.withLock { $0 } }) })
-                }
-            }
-        } onCancel: {
-            cancelled.withLock { $0 = true }
+    /// Stores the addresses of a host name for ping and display.
+    private func resolved(key: String, host: String, _ r: (v4: [String], v6: [String])?) {
+        guard var t = targets[key], t.ip == host else { return }
+        t.resolvedAt = Date()
+        t.resolving = false
+        func clear() {
+            t.pingIPs = []; t.resolvedIPv4 = ""; t.resolvedIPv6 = []; t.iface = ""
+            t.remote4 = nil; t.remote6 = nil
         }
-    }
-
-    private static func ssdpSearchBlocking(host: String, port: UInt16, listen: Duration,
-                                           cancelled: () -> Bool) throws -> [SSDPResponse] {
-        let fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
-        guard fd >= 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
-        defer { close(fd) }
-        var tv = timeval(tv_sec: 0, tv_usec: 300_000)
-        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
-
-        var dst = sockaddr_in()
-        dst.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-        dst.sin_family = sa_family_t(AF_INET)
-        dst.sin_port = port.bigEndian
-        guard inet_pton(AF_INET, host, &dst.sin_addr) == 1 else { throw POSIXError(.EINVAL) }
-
-        for round in 0..<2 {
-            for st in ssdpTargets {
-                let msg = "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: \(st)\r\n\r\n"
-                let sent = msg.withCString { p in
-                    withUnsafePointer(to: &dst) {
-                        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                            sendto(fd, p, strlen(p), 0, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
-                        }
-                    }
-                }
-                if sent < 0 { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+        if let r {
+            let cands = Array(r.v4.prefix(2)) + Array(r.v6.prefix(1))
+            if cands.isEmpty {
+                // resolved, but no usable address (e.g. only link-local)
+                t.resolveFail = 0
+                t.resolveFailed = true
+                clear()
+            } else {
+                t.resolveFail = 0
+                t.resolveFailed = false
+                t.pingIPs = cands
+                t.resolvedIPv4 = r.v4.first ?? ""
+                t.resolvedIPv6 = r.v6
+                let primary = r.v4.first ?? r.v6.first ?? ""
+                t.iface = primary.isEmpty ? "" : ifaceForIP(primary)
+                t.remote4 = r.v4.first.flatMap(isRemoteIP)
+                t.remote6 = r.v6.first.flatMap(isRemoteIP)
             }
-            if round == 0 { usleep(200_000) }
-        }
-
-        var out: [SSDPResponse] = []
-        var buf = [UInt8](repeating: 0, count: 4096)
-        let deadline = ContinuousClock.now + listen
-        while ContinuousClock.now < deadline && !cancelled() {
-            var from = sockaddr_in()
-            var len = socklen_t(MemoryLayout<sockaddr_in>.size)
-            let n = withUnsafeMutablePointer(to: &from) {
-                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { recvfrom(fd, &buf, buf.count, 0, $0, &len) }
-            }
-            guard n > 0 else { continue } // timeout → check deadline/cancellation
-            var addr = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
-            inet_ntop(AF_INET, &from.sin_addr, &addr, socklen_t(INET_ADDRSTRLEN))
-            out.append(SSDPResponse(from: cString(addr),
-                                    message: String(decoding: buf[0..<n], as: UTF8.self)))
-        }
-        return out
-    }
-}
-
-// MARK: - Bonjour resolution (dns_sd)
-
-/// A Bonjour service from NWBrowser, reduced to Sendable values.
-struct BonjourService: Sendable {
-    var name: String
-    var type: String
-    var domain: String
-    var interfaceIndex: UInt32
-    var txt: [String: String]
-
-    init?(_ r: NWBrowser.Result) {
-        guard case let .service(name, type, domain, interface) = r.endpoint else { return nil }
-        self.name = name
-        self.type = type
-        self.domain = domain.isEmpty ? "local." : domain
-        self.interfaceIndex = interface.map { UInt32($0.index) } ?? 0
-        if case let .bonjour(record) = r.metadata {
-            txt = record.dictionary
         } else {
-            txt = [:]
+            t.resolveFail += 1
+            t.resolveFailed = true
+            // Don't keep showing/pinging an address that DNS no longer returns.
+            if t.resolveFail >= 2 { clear() }
         }
+        targets[key] = t
     }
 
-    /// Host name, IPv4 address and port; `nil` if not resolvable or loopback only.
-    func resolve() async -> AxisDevice? {
-        guard let target = await DNSQuery<ResolvedTarget>.resolve(name: name, type: type, domain: domain,
-                                                                  interfaceIndex: interfaceIndex),
-              let ip = await DNSQuery<String>.ipv4(host: target.host, interfaceIndex: interfaceIndex)
-        else { return nil }
-        let (label, mac) = splitServiceName(name)
-        var dev = AxisDevice(ip: ip, port: target.port, name: label, online: true, source: "mDNS")
-        var host = target.host
-        if host.hasSuffix(".") { host.removeLast() }
-        if host.hasSuffix(".local") { host.removeLast(6) }
-        dev.hostname = host
-        let mac2 = txt.first { $0.key.caseInsensitiveCompare("macaddress") == .orderedSame }?.value ?? ""
-        dev.serial = normMAC(mac2)
-        if dev.serial.isEmpty { dev.serial = normMAC(mac) }
-        return dev
-    }
-}
-
-struct ResolvedTarget: Sendable {
-    var host: String
-    var port: Int
-}
-
-/// One dns_sd query with timeout. All callbacks run on `queue`, which serializes the state.
-private final class DNSQuery<T: Sendable>: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "axisiptool.dnssd")
-    private var ref: DNSServiceRef?
-    private var cont: CheckedContinuation<T?, Never>?
-
-    /// `start` creates the query with the context pointer; it must return the service ref.
-    private func run(timeout: TimeInterval,
-                     _ start: @escaping @Sendable (UnsafeMutableRawPointer, inout DNSServiceRef?) -> DNSServiceErrorType) async -> T? {
-        await withTaskCancellationHandler {
-            await withCheckedContinuation { (c: CheckedContinuation<T?, Never>) in
-                queue.async {
-                    self.cont = c
-                    let ctx = Unmanaged.passRetained(self).toOpaque() // released in finish
-                    var r: DNSServiceRef?
-                    guard start(ctx, &r) == kDNSServiceErr_NoError, let r else {
-                        self.finish(nil)
-                        return
-                    }
-                    self.ref = r
-                    DNSServiceSetDispatchQueue(r, self.queue)
-                    self.queue.asyncAfter(deadline: .now() + timeout) { self.finish(nil) }
-                }
+    /// Addresses all IPv6 nodes on every interface with discovered devices and matches the
+    /// neighbor table entries to the devices by MAC (= serial number). `false` = no interface yet.
+    func neighborTick() async -> Bool {
+        let ifs = ifaces
+        guard !ifs.isEmpty else { return false }
+        for i in ifs { await Ping.pingAllNodes(i) }
+        try? await Task.sleep(for: .seconds(1))
+        let nb = await neighbors6()
+        let byMAC = Dictionary(grouping: nb, by: \.mac)
+        for t in targets.values where t.online && !t.serial.isEmpty {
+            // complete list (even empty) so that vanished addresses are dropped
+            var u = AxisDevice(serial: t.serial)
+            u.ipv6Full = true
+            for n in byMAC[t.serial] ?? [] {
+                u.ipv6.append(n.addr)
+                u.iface = n.iface
             }
-        } onCancel: {
-            queue.async { self.finish(nil) }
+            found(u)
         }
+        return true
     }
-
-    /// Only call on `queue`.
-    fileprivate func finish(_ value: T?) {
-        guard let c = cont else { return }
-        cont = nil
-        if let r = ref {
-            DNSServiceRefDeallocate(r)
-            ref = nil
-        }
-        c.resume(returning: value)
-        Unmanaged.passUnretained(self).release()
-    }
-
-    fileprivate static func from(_ ctx: UnsafeMutableRawPointer?) -> DNSQuery<T> {
-        Unmanaged<DNSQuery<T>>.fromOpaque(ctx!).takeUnretainedValue()
-    }
-}
-
-extension DNSQuery where T == ResolvedTarget {
-    static func resolve(name: String, type: String, domain: String, interfaceIndex: UInt32) async -> ResolvedTarget? {
-        await DNSQuery().run(timeout: 5) { ctx, ref in
-            DNSServiceResolve(&ref, 0, interfaceIndex, name, type, domain, { _, _, _, err, _, host, port, _, _, ctx in
-                let q = DNSQuery<ResolvedTarget>.from(ctx)
-                guard err == kDNSServiceErr_NoError, let host else { return q.finish(nil) }
-                q.finish(ResolvedTarget(host: String(cString: host), port: Int(UInt16(bigEndian: port))))
-            }, ctx)
-        }
-    }
-}
-
-extension DNSQuery where T == String {
-    /// First IPv4 address of `host` that is not loopback (services published locally on lo are ignored).
-    static func ipv4(host: String, interfaceIndex: UInt32) async -> String? {
-        await DNSQuery().run(timeout: 5) { ctx, ref in
-            DNSServiceGetAddrInfo(&ref, 0, interfaceIndex, DNSServiceProtocol(kDNSServiceProtocol_IPv4), host,
-                                  { _, _, _, err, _, addr, _, ctx in
-                let q = DNSQuery<String>.from(ctx)
-                guard err == kDNSServiceErr_NoError, let addr, addr.pointee.sa_family == sa_family_t(AF_INET)
-                else { return }
-                var sin = addr.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee }
-                var buf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
-                inet_ntop(AF_INET, &sin.sin_addr, &buf, socklen_t(INET_ADDRSTRLEN))
-                let ip = cString(buf)
-                if !ip.hasPrefix("127.") { q.finish(ip) }
-            }, ctx)
-        }
-    }
-}
-
-// MARK: - Parsers
-
-/// NUL-terminated C buffer → String.
-func cString(_ buf: [CChar]) -> String {
-    String(decoding: buf.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
-}
-
-/// “AXIS M3045-V - ACCC8E123456” → (“AXIS M3045-V”, “ACCC8E123456”)
-func splitServiceName(_ name: String) -> (label: String, mac: String) {
-    guard let r = name.range(of: " - ", options: .backwards) else { return (name, "") }
-    return (String(name[..<r.lowerBound]), String(name[r.upperBound...]))
-}
-
-/// Headers of an SSDP response (lower-case keys).
-func parseSSDP(_ msg: String) -> [String: String] {
-    var h: [String: String] = [:]
-    for line in msg.components(separatedBy: "\r\n").dropFirst() {
-        guard let i = line.firstIndex(of: ":") else { continue }
-        h[line[..<i].trimmingCharacters(in: .whitespaces).lowercased()] =
-            line[line.index(after: i)...].trimmingCharacters(in: .whitespaces)
-    }
-    return h
-}
-
-/// The interesting fields of a UPnP device description.
-struct RootDesc: Sendable, Equatable {
-    var friendlyName = ""
-    var modelName = ""
-    var serialNumber = ""
-    var presentationURL = ""
-}
-
-/// Parses rootdesc.xml (only the top-level device; no external entities).
-func parseRootDesc(_ data: Data) -> RootDesc? {
-    final class Delegate: NSObject, XMLParserDelegate {
-        var path: [String] = []
-        var text = ""
-        var desc = RootDesc()
-        func parser(_ p: XMLParser, didStartElement name: String, namespaceURI: String?, qualifiedName: String?,
-                    attributes: [String: String] = [:]) {
-            path.append(name)
-            text = ""
-        }
-        func parser(_ p: XMLParser, foundCharacters s: String) { text += s }
-        func parser(_ p: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
-            if path.count == 3 && path[0] == "root" && path[1] == "device" {
-                let v = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                switch name {
-                case "friendlyName": desc.friendlyName = v
-                case "modelName": desc.modelName = v
-                case "serialNumber": desc.serialNumber = v
-                case "presentationURL": desc.presentationURL = v
-                default: break
-                }
-            }
-            path.removeLast()
-        }
-    }
-    let parser = XMLParser(data: data)
-    parser.shouldResolveExternalEntities = false
-    let d = Delegate()
-    parser.delegate = d
-    return parser.parse() ? d.desc : nil
 }

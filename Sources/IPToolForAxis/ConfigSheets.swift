@@ -5,7 +5,8 @@ import AxisCore
 import SwiftUI
 
 // Dialogs for initial password, network and date & time.
-// Reference: Linux cmd/ip-tool-for-axis/actions.go (onPassword, networkDialog, timeDialog)
+// Reference: Linux cmd/ip-tool-for-axis/actions.go (passwordAction, changePassword, networkDialog,
+// timeDialog) and setup.go (commissioning)
 
 /// Title, content, error line and Cancel/Apply buttons; Apply runs `action` and shows its error.
 struct ConfigSheet<Content: View>: View {
@@ -69,7 +70,7 @@ struct Note: View {
     }
 }
 
-// MARK: - Initial password
+// MARK: - Password
 
 struct PasswordSheet: View {
     @Environment(DeviceList.self) private var model
@@ -77,37 +78,85 @@ struct PasswordSheet: View {
     @State private var user = "root"
     @State private var password = ""
     @State private var repeated = ""
+    @State private var frequency: Int
+    @State private var mount: Mount?
+    @State private var ipv6: Bool
+
+    init(request: PasswordRequest) {
+        self.request = request
+        _frequency = State(initialValue: request.setup.powerFrequency)
+        _mount = State(initialValue: request.setup.mount)
+        _ipv6 = State(initialValue: request.setup.ipv6 ?? true)
+    }
 
     var body: some View {
-        if request.alreadySetUp {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(tr(format: "Password – %@", request.title)).font(.headline)
-                Note(text: tr("This device already has a user. To change the password, use the web interface or reset the device."))
-                HStack {
-                    Spacer()
-                    Button(tr("Close")) { model.passwordRequest = nil }
-                        .keyboardShortcut(.defaultAction)
-                }
-            }
-            .padding(20)
-            .frame(width: 480)
-        } else {
-            ConfigSheet(title: tr(format: "Password – %@", request.title), applyTitle: tr("Set"),
-                        canApply: !password.isEmpty, cancel: { model.passwordRequest = nil }) {
-                try await model.setInitialPassword(request, user: user, password: password, repeated: repeated)
-            } content: {
-                Note(text: tr("Creates the first administrator on a device in factory state. From AXIS OS 10 on, a user name other than “root” is possible."))
-                if request.unencrypted {
-                    Note(text: tr("⚠ This device is only reachable via HTTP. The password is sent unencrypted and can be read on the local network."),
-                         warning: true)
-                }
-                Form {
+        ConfigSheet(title: tr(format: "Set Password – %@", request.title), applyTitle: tr("Set"),
+                    canApply: !password.isEmpty, cancel: { model.passwordRequest = nil }) {
+            try await model.setInitialPassword(request, user: user, password: password, repeated: repeated,
+                                               setup: InitialSetup(powerFrequency: frequency, mount: mount, ipv6: ipv6))
+        } content: {
+            Note(text: tr("Creates the first administrator on a device in factory state. From AXIS OS 10 on, a user name other than “root” is possible."))
+            if request.unencrypted { HTTPWarning() }
+            Form {
+                Section {
                     TextField(tr("User name"), text: $user)
                     SecureField(tr("Password"), text: $password)
                     SecureField(tr("Repeat password"), text: $repeated)
                 }
+                Section(tr("Commissioning")) {
+                    Picker(tr("Power line frequency"), selection: $frequency) {
+                        Text("50 Hz").tag(50)
+                        Text("60 Hz").tag(60)
+                        Text(tr("don't change")).tag(0)
+                    }
+                    .help(tr("Prevents flicker under artificial light"))
+                    Picker(tr("Mounting position"), selection: $mount) {
+                        ForEach(Mount.allCases, id: \.self) { Text($0.label).tag(Mount?.some($0)) }
+                        Text(tr("don't change")).tag(Mount?.none)
+                    }
+                    Toggle(tr("Enable IPv6"), isOn: $ipv6)
+                        .help(tr("Reach the camera via IPv6 (recommended)"))
+                }
             }
+            .formStyle(.grouped)
         }
+    }
+}
+
+struct ChangePasswordSheet: View {
+    @Environment(DeviceList.self) private var model
+    let request: ChangePasswordRequest
+    @State private var user: String
+    @State private var password = ""
+    @State private var repeated = ""
+
+    init(request: ChangePasswordRequest) {
+        self.request = request
+        _user = State(initialValue: request.user)
+    }
+
+    var body: some View {
+        ConfigSheet(title: tr(format: "Change Password – %@", request.title), applyTitle: tr("Change"),
+                    canApply: !password.isEmpty, cancel: { model.changePasswordRequest = nil }) {
+            try await model.changePassword(request, user: user, password: password, repeated: repeated)
+        } content: {
+            Note(text: tr("Changes the password of an existing user. Administrator rights are required."))
+            if request.unencrypted { HTTPWarning() }
+            Form {
+                TextField(tr("User name"), text: $user)
+                SecureField(tr("New password"), text: $password)
+                SecureField(tr("Repeat password"), text: $repeated)
+            }
+            .formStyle(.grouped)
+        }
+    }
+}
+
+/// The password would be sent unencrypted.
+struct HTTPWarning: View {
+    var body: some View {
+        Note(text: tr("⚠ This device is only reachable via HTTP. The password is sent unencrypted and can be read on the local network."),
+             warning: true)
     }
 }
 
@@ -125,6 +174,7 @@ struct NetworkSheet: View {
     @State private var dnsFromDHCP: Bool
     @State private var dns1: String
     @State private var dns2: String
+    @State private var ipv6: Bool
 
     init(request: NetworkRequest) {
         self.request = request
@@ -138,6 +188,7 @@ struct NetworkSheet: View {
         _dnsFromDHCP = State(initialValue: c.dnsFromDHCP)
         _dns1 = State(initialValue: c.dns.first ?? "")
         _dns2 = State(initialValue: c.dns.dropFirst().first ?? "")
+        _ipv6 = State(initialValue: c.ipv6 ?? false)
     }
 
     var body: some View {
@@ -151,6 +202,12 @@ struct NetworkSheet: View {
                     TextField(tr("IP address"), text: $address).disabled(dhcp)
                     TextField(tr("Subnet mask / prefix"), text: $mask).disabled(dhcp)
                     TextField(tr("Default gateway"), text: $gateway).disabled(dhcp)
+                }
+                Section("IPv6") {
+                    Toggle(tr("Enable IPv6"), isOn: $ipv6)
+                        .disabled(request.config.ipv6 == nil)
+                    Note(text: request.config.ipv6 == nil ? tr("This firmware doesn't offer the setting")
+                         : tr("Lets clients reach the camera via IPv6 (recommended)"))
                 }
                 Section(tr("Host name")) {
                     Toggle(tr("Host name via DHCP"), isOn: $hostnameFromDHCP)
@@ -175,6 +232,7 @@ struct NetworkSheet: View {
         n.hostnameFromDHCP = hostnameFromDHCP
         n.hostname = hostname.trimmingCharacters(in: .whitespaces)
         n.dnsFromDHCP = dnsFromDHCP
+        if request.config.ipv6 != nil { n.ipv6 = ipv6 }
         n.dns = dnsFromDHCP ? [] : [dns1, dns2].map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         if !dhcp {
             n.address = address.trimmingCharacters(in: .whitespaces)

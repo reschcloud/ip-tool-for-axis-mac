@@ -9,7 +9,9 @@ import Testing
 @MainActor private func makeList() -> DeviceList {
     var opts = DiscoveryOptions(bonjour: false, ssdp: false)
     opts.httpsPort = 1
-    return DeviceList(options: opts)
+    opts.monitor = false
+    opts.neighbors = false
+    return DeviceList(options: opts, preferences: testPreferences())
 }
 
 /// A camera as discovery reports it after enrichment.
@@ -116,17 +118,20 @@ private func found(_ serial: String, _ cam: FakeCamera, locked: Bool = true, nee
         #expect(!list.isBusy(list.registry["ACCC8E0000F1"]!))
     }
 
-    @Test func refreshClears() {
+    @Test func rescanClears() {
         let list = makeList()
         list.apply(AxisDevice(serial: "ACCC8E0000F2", ip: "10.0.0.7", online: true))
         list.selection = ["ACCC8E0000F2"]
-        list.refresh()
-        #expect(list.devices.isEmpty && list.selection.isEmpty && !list.searching)
+        list.rescan()
+        #expect(list.devices.isEmpty && list.selection.isEmpty && list.running)
+        list.stop()
+        #expect(!list.running)
     }
 
     @Test func statusOrder() {
         #expect(DeviceStatus.offline < DeviceStatus.notLoggedIn)
         #expect(AxisDevice(ip: "10.0.0.9").ipSortKey < AxisDevice(ip: "10.0.0.10").ipSortKey)
-        #expect(AxisDevice(ip: "").ipSortKey == UInt64.max)
+        #expect(AxisDevice(ip: "10.0.0.10").ipSortKey < AxisDevice(ip: "2001:db8::1").ipSortKey)
+        #expect(AxisDevice(ip: "2001:db8::1").ipSortKey < AxisDevice(ip: "camera.local").ipSortKey)
     }
 }

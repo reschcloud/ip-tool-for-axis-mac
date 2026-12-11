@@ -14,16 +14,18 @@ public struct NetworkConfig: Sendable, Equatable {
     public var dnsFromDHCP = false
     public var dns: [String] = []
     public var deviceName = "eth0"
+    /// IPv6 enabled; `nil` = the firmware doesn't offer the setting
+    public var ipv6: Bool?
     /// Device only knows param.cgi
     public var legacy = false
 
     public init(dhcp: Bool = true, address: String = "", prefix: Int = 24, gateway: String = "",
                 hostname: String = "", hostnameFromDHCP: Bool = false, dnsFromDHCP: Bool = false,
-                dns: [String] = [], deviceName: String = "eth0", legacy: Bool = false) {
+                dns: [String] = [], deviceName: String = "eth0", ipv6: Bool? = nil, legacy: Bool = false) {
         self.dhcp = dhcp; self.address = address; self.prefix = prefix; self.gateway = gateway
         self.hostname = hostname; self.hostnameFromDHCP = hostnameFromDHCP
         self.dnsFromDHCP = dnsFromDHCP; self.dns = dns; self.deviceName = deviceName
-        self.legacy = legacy
+        self.ipv6 = ipv6; self.legacy = legacy
     }
 
     /// Checks the input.

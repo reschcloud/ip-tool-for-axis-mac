@@ -5,8 +5,8 @@ import Foundation
 import Observation
 
 // State and logic of the device list window, without SwiftUI so it can be tested.
-// Reference: Linux cmd/ip-tool-for-axis/window.go (onDevice, refreshInfo, unlock)
-// and actions.go (withLogin, askLogin, unlockOthers, loginInfo).
+// Reference: Linux cmd/ip-tool-for-axis/window.go (rescan, onDevice, refreshInfo, tick,
+// manual devices) and actions.go (withLogin, askLogin, unlockOthers, loginInfo, subnetHelp).
 
 /// Credentials for one device (kept in memory only).
 public struct Credentials: Sendable, Equatable {
@@ -24,6 +24,8 @@ public struct LoginRequest: Identifiable, Sendable, Equatable {
     public var user: String
     /// Why the previous attempt failed
     public var error: String?
+    /// HTTP only: the password goes over the network unencrypted
+    public var unencrypted = false
     /// Other devices the credentials can also be tried on
     public var otherCandidates: Int
     public var forAll: Bool
@@ -31,41 +33,93 @@ public struct LoginRequest: Identifiable, Sendable, Equatable {
     public var then: DeviceAction = .logIn
 }
 
-/// A short message shown at the bottom of the window.
+/// A short message shown at the bottom of the window, optionally with a button.
 public struct Notice: Identifiable, Sendable, Equatable {
+    public enum Action: Sendable, Equatable {
+        case stopIdentify(key: String)
+    }
+
     public let id = UUID()
     public var text: String
+    public var action: Action?
+    /// How long the notice stays
+    public var seconds = 6
+
+    public var actionTitle: String? {
+        switch action {
+        case .stopIdentify: tr("Stop")
+        case nil: nil
+        }
+    }
+}
+
+/// “Camera in a different subnet” with the command that makes it reachable (ADR 0010).
+public struct SubnetHint: Identifiable, Sendable, Equatable {
+    public let id = UUID()
+    public var title: String
+    public var hint: NoRouteHint?
 }
 
 @MainActor @Observable
 public final class DeviceList {
     public private(set) var registry = DeviceRegistry()
     public var selection = Set<String>()
-    public private(set) var searching = false
+    /// Discovery and monitoring are running
+    public private(set) var running = false
     public private(set) var notice: Notice?
+    /// Last reply of any device (indicator tooltip)
+    public private(set) var lastReply: Date?
     public var loginRequest: LoginRequest?
     /// The view shows the corresponding dialog while one of these is set (see DeviceActions.swift)
     public var passwordRequest: PasswordRequest?
+    public var changePasswordRequest: ChangePasswordRequest?
     public var networkRequest: NetworkRequest?
     public var timeRequest: TimeRequest?
+    public var confirmation: Confirmation?
+    public var subnetHint: SubnetHint?
+    /// Manually added entries (as typed), stored in the preferences
+    public private(set) var manual: [String]
     /// Setting “Use HTTPS only”
     public var httpsOnly: Bool {
-        didSet { if httpsOnly != oldValue { options.httpsOnly = httpsOnly; refresh() } }
+        didSet {
+            guard httpsOnly != oldValue else { return }
+            prefs.httpsOnly = httpsOnly
+            options.httpsOnly = httpsOnly
+            show(httpsOnly ? tr("Encrypted connections (HTTPS) only")
+                 : tr("HTTP is allowed again if a device doesn't offer HTTPS"))
+            rescan()
+        }
     }
 
-    /// Devices whose login is being checked right now
+    /// Devices whose login is being checked right now (status shows a spinner)
     public internal(set) var checkingLogin = Set<String>()
+    /// Login queries running, also the silent background ones
+    var infoRunning = Set<String>()
+    /// Last login query per device
+    var infoAt: [String: Date] = [:]
     var credentials: [String: Credentials] = [:]
-    private var lastUser = "root"
-    private var lastForAll = false
-    private var options: DiscoveryOptions
+    var lastUser = "root"
+    var lastForAll = false
+    let prefs: Preferences
+    private(set) var options: DiscoveryOptions
+    private var session: DiscoverySession?
     private var discovery: Task<Void, Never>?
+    private var ticker: Task<Void, Never>?
+    @ObservationIgnored let forwarder = Forwarder()
+    /// Opens URLs (the app sets NSWorkspace)
+    @ObservationIgnored public var urlOpener: (@MainActor (URL) -> Void)?
+    /// Live view and firmware dialogs live in the app layer
+    @ObservationIgnored public var extraActionHandler: (@MainActor (DeviceAction, String) -> Void)?
     /// Increases with every new search; results of older searches are dropped
     var generation = 0
 
-    public init(options: DiscoveryOptions = DiscoveryOptions()) {
-        self.options = options
-        self.httpsOnly = options.httpsOnly
+    public init(options: DiscoveryOptions = DiscoveryOptions(), preferences: Preferences = Preferences()) {
+        prefs = preferences
+        var o = options
+        o.httpsOnly = options.httpsOnly || preferences.httpsOnly
+        self.options = o
+        httpsOnly = o.httpsOnly
+        manual = preferences.manual
     }
 
     public var devices: [AxisDevice] { registry.all }
@@ -75,24 +129,28 @@ public final class DeviceList {
 
     // MARK: - Discovery
 
-    /// Clears the list and searches again.
-    public func refresh() {
+    /// Clears the list and searches again; manual entries are monitored again.
+    public func rescan() {
         discovery?.cancel()
+        session?.stop()
         generation += 1
         registry = DeviceRegistry()
         selection = []
         checkingLogin = []
-        searching = options.bonjour || options.ssdp
-        guard searching else { return }
+        infoRunning = []
         let gen = generation
-        let stream = Discovery.events(options)
-        discovery = Task { [weak self] in
-            // Initial search phase for the “Searching …” placeholder; discovery keeps running
-            Task { [weak self] in
-                try? await Task.sleep(for: .seconds(6))
-                if self?.generation == gen { self?.searching = false }
+        let s = Discovery.start(options)
+        session = s
+        running = true
+        for spec in manual {
+            do {
+                for e in try Manual.parse(spec) { e.devices.forEach(s.add) }
+            } catch {
+                show(tr(format: "Manual camera %@: %@", spec, error.localizedDescription))
             }
-            for await event in stream {
+        }
+        discovery = Task { [weak self] in
+            for await event in s.events {
                 guard let self, self.generation == gen else { break }
                 switch event {
                 case let .device(d): self.apply(d)
@@ -100,25 +158,51 @@ public final class DeviceList {
                 }
             }
         }
+        if ticker == nil {
+            ticker = Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(1))
+                    self?.tick()
+                }
+            }
+        }
     }
 
     public func stop() {
         discovery?.cancel()
+        session?.stop()
+        ticker?.cancel()
         discovery = nil
-        searching = false
+        session = nil
+        ticker = nil
+        running = false
+        forwarder.close()
+    }
+
+    /// Runs every second: devices without a sign of life go offline, information requiring a
+    /// login is refreshed.
+    func tick(now: Date = Date()) {
+        registry.expire(now: now)
+        for key in credentials.keys { refreshInfo(key) }
     }
 
     /// Merges a (partial) device update into the list.
     public func apply(_ d: AxisDevice) {
         let ch = registry.update(d)
         guard !ch.key.isEmpty else { return }
-        if !ch.removed.isEmpty, selection.remove(ch.removed) != nil {
-            selection.insert(ch.key)
-        }
-        if !ch.removed.isEmpty, let c = credentials.removeValue(forKey: ch.removed) {
-            credentials[ch.key] = c
-        }
+        if !ch.removed.isEmpty { moveState(from: ch.removed, to: ch.key) }
+        if let seen = d.lastSeen, lastReply.map({ seen > $0 }) ?? true { lastReply = seen }
         refreshInfo(ch.key)
+        checkFirmware(ch.key)
+    }
+
+    /// Moves selection, credentials and query state when a device is re-keyed (IP → serial).
+    private func moveState(from old: String, to key: String) {
+        if selection.remove(old) != nil { selection.insert(key) }
+        if let c = credentials.removeValue(forKey: old) { credentials[key] = c }
+        if let t = infoAt.removeValue(forKey: old) { infoAt[key] = t }
+        if checkingLogin.remove(old) != nil { checkingLogin.insert(key) }
+        if infoRunning.remove(old) != nil { infoRunning.insert(key) }
     }
 
     // MARK: - State for the view
@@ -130,46 +214,106 @@ public final class DeviceList {
 
     public func status(_ d: AxisDevice) -> DeviceStatus { d.status(httpsOnly: httpsOnly) }
 
-    /// Clicking the status logs in (or would set the initial password).
+    /// Clicking the status logs in, sets the initial password or explains the subnet problem.
     public func canClickStatus(_ d: AxisDevice) -> Bool {
+        if status(d) == .noRoute { return true }
         guard d.online, !isBusy(d) else { return false }
         return [.notLoggedIn, .wrongPassword, .noPassword].contains(status(d))
     }
 
     public func statusClicked(_ key: String) {
-        guard let d = registry[key], d.online else { return }
+        guard let d = registry[key] else { return }
         switch status(d) {
-        case .notLoggedIn, .wrongPassword:
-            requestLogin(key)
-        case .noPassword:
-            requestPassword(key)
-        default:
-            break
+        case .noRoute: showSubnetHint(key)
+        case .notLoggedIn, .wrongPassword: if d.online { requestLogin(key) }
+        case .noPassword: if d.online { requestPassword(key) }
+        default: break
         }
     }
 
-    public func show(_ text: String) {
-        notice = Notice(text: text)
+    public func show(_ text: String, action: Notice.Action? = nil, seconds: Int = 6) {
+        notice = Notice(text: text, action: action, seconds: seconds)
     }
 
     public func dismissNotice(_ n: Notice) {
         if notice == n { notice = nil }
     }
 
+    /// Forgets all credentials and resets the visible login state.
+    public func forgetCredentials() {
+        credentials = [:]
+        infoAt = [:]
+        registry.clearAuth()
+        show(tr("Credentials forgotten – log in again when needed"))
+    }
+
+    /// The subnet hint for a device that cannot be reached (status “Different subnet”).
+    public func showSubnetHint(_ key: String) {
+        guard let d = registry[key] else { return }
+        let used = registry.all.map(\.ipv4).filter { !$0.isEmpty }
+        subnetHint = SubnetHint(title: label(d), hint: reachHint(d.ipv4, iface: d.iface, used: used))
+    }
+
+    // MARK: - Manual devices
+
+    /// Parses the input, starts monitoring the new entries and stores them. Returns the
+    /// number of cameras (ranges contain several).
+    @discardableResult
+    public func addManual(_ input: String) async throws -> Int {
+        let entries = try await Task.detached { try Manual.parse(input) }.value
+        var added: [ManualEntry] = []
+        var seen = Set<String>()
+        for e in entries where !manual.contains(e.spec) && seen.insert(e.spec).inserted { added.append(e) }
+        guard !added.isEmpty else { throw ConfigError(tr("These cameras are already being monitored")) }
+        for e in added {
+            manual.append(e.spec)
+            e.devices.forEach { session?.add($0) }
+        }
+        prefs.manual = manual
+        let n = added.reduce(0) { $0 + $1.devices.count }
+        show(n == 1 ? tr("Monitoring 1 camera") : tr(format: "Monitoring %d cameras", n))
+        return n
+    }
+
+    /// The manual entry a device belongs to (context menu “Remove from list”).
+    public func manualSpec(_ key: String) -> String? {
+        registry[key].flatMap { Manual.spec(for: $0, in: manual) }
+    }
+
+    /// Stops monitoring an entry. The list is rebuilt by a new discovery run.
+    public func removeManual(_ spec: String) {
+        guard let i = manual.firstIndex(of: spec) else { return }
+        manual.remove(at: i)
+        prefs.manual = manual
+        // Forget credentials of these devices, so a camera reusing the address doesn't get them
+        if let entries = try? Manual.parse(spec) {
+            let targets = entries.flatMap(\.devices)
+            for d in registry.all where targets.contains(where: { Manual.sameTarget($0, d) }) {
+                credentials[d.key] = nil
+                infoAt[d.key] = nil
+            }
+        }
+        rescan()
+        show(tr(format: "No longer monitoring %@", spec))
+    }
+
     // MARK: - Login
 
-    /// Opens the login dialog for `key` (or reports why logging in is impossible).
+    /// Opens the login dialog for `key` (or the initial password dialog in factory state).
     public func requestLogin(_ key: String, error: String? = nil, then: DeviceAction = .logIn) {
         guard let d = registry[key], d.online, !d.ip.isEmpty else { return }
-        if d.needsSetup == true {
-            show(tr(format: "%@: no user yet – set a password first", label(d)))
+        if d.needsSetup == true || (d.canCreateUser && error == nil && then == .logIn) {
+            // Factory state: there is no user to log in as – create one instead.
+            if d.needsSetup == true { show(tr(format: "%@: no user yet – set a password first", label(d))) }
             requestPassword(key)
             return
         }
+        if loginRequest?.key == key && error == nil { return } // already open
         let others = loginCandidates(except: key).count
         loginRequest = LoginRequest(key: key, title: "\(label(d)) (\(d.ip))",
                                     user: credentials[key]?.user ?? lastUser, error: error,
-                                    otherCandidates: others, forAll: others > 0 && lastForAll, then: then)
+                                    unencrypted: d.https == false, otherCandidates: others,
+                                    forAll: others > 0 && lastForAll, then: then)
     }
 
     public func cancelLogin() { loginRequest = nil }
@@ -189,6 +333,7 @@ public final class DeviceList {
             let info = try await loginInfo(client(d, creds))
             guard gen == generation, let dev = registry[req.key] else { return }
             credentials[req.key] = creds
+            infoAt[req.key] = Date()
             apply(asUpdate(info, dev))
             if req.then == .logIn { show(tr(format: "%@: logged in", label(dev))) }
             checkingLogin.remove(req.key)
@@ -211,10 +356,11 @@ public final class DeviceList {
     }
 
     /// Other reachable devices without a checked login (locked, not logged in or wrong
-    /// password), but not in factory state.
+    /// password), but not in factory state and answering VAPIX.
     public func loginCandidates(except key: String) -> [String] {
         registry.all.filter {
             $0.key != key && $0.online && !$0.ip.isEmpty && !$0.unlocked && $0.needsSetup != true
+                && ![.noVAPIX, .unresolved, .noRoute].contains($0.status())
         }.map(\.key)
     }
 
@@ -236,6 +382,7 @@ public final class DeviceList {
                 guard gen == generation, let info, let dev = registry[k] else { continue }
                 ok += 1
                 credentials[k] = creds
+                infoAt[k] = Date()
                 apply(asUpdate(info, dev))
             }
         }
@@ -247,12 +394,19 @@ public final class DeviceList {
         }
     }
 
-    /// Reads locked information with known credentials once discovery has queried the device
-    /// (cameras often show up with their link-local address first).
-    private func refreshInfo(_ key: String) {
-        guard let d = registry[key], let creds = credentials[key], !d.unlocked, !d.ip.isEmpty, d.online,
-              d.enriched, !checkingLogin.contains(key) else { return }
-        checkingLogin.insert(key)
+    /// Reads model and firmware with the known credentials if the device does not reveal them
+    /// anonymously – once discovery has queried the device (cameras often show up with their
+    /// link-local address first), then silently every check interval (password changed?
+    /// new firmware?).
+    func refreshInfo(_ key: String) {
+        guard let d = registry[key], let creds = credentials[key], !d.ip.isEmpty, d.online, d.enriched,
+              !checkingLogin.contains(key), !infoRunning.contains(key) else { return }
+        if let t = infoAt[key], Date().timeIntervalSince(t) < 10 { return }
+        infoAt[key] = Date()
+        infoRunning.insert(key)
+        // Spinner only on the first check – the repetition runs silently
+        let quiet = d.unlocked
+        if !quiet { checkingLogin.insert(key) }
         let gen = generation
         let ip = d.ip
         let c = client(d, creds)
@@ -260,14 +414,23 @@ public final class DeviceList {
             let result: Result<AxisDevice, any Error>
             do { result = .success(try await loginInfo(c)) } catch { result = .failure(error) }
             guard gen == generation else { return } // searched again meanwhile
+            infoRunning.remove(key)
             checkingLogin.remove(key)
             switch result {
             case let .success(info):
                 if let dev = registry[key] { apply(asUpdate(info, dev)) }
+            case .failure(VapixError.noUser):
+                credentials[key] = nil
+                if let dev = registry[key] {
+                    apply(AxisDevice(serial: dev.serial, ip: dev.ip, port: dev.port, needsSetup: true, online: dev.online))
+                }
             case let .failure(e as VapixError) where e.isAuth:
                 setAuth(key, ok: false)
             case .failure:
-                if let dev = registry[key], dev.ip != ip { refreshInfo(key) } // address changed meanwhile
+                if let dev = registry[key], dev.ip != ip { // address changed meanwhile
+                    infoAt[key] = nil
+                    refreshInfo(key)
+                }
             }
         }
     }
@@ -285,13 +448,16 @@ public final class DeviceList {
         apply(u)
     }
 
-    func client(_ d: AxisDevice, _ c: Credentials) -> VapixClient {
-        VapixClient(host: d.ip, port: d.port, user: c.user, password: c.password,
-                    httpsOnly: httpsOnly, httpsPort: options.httpsPort)
+    func client(_ d: AxisDevice, _ c: Credentials? = nil) -> VapixClient {
+        d.client(user: c?.user ?? "", password: c?.password ?? "", httpsOnly: httpsOnly,
+                 defaultHTTPSPort: options.httpsPort)
     }
+
+    /// Hook for the firmware hint (FirmwareCheck.swift).
+    func checkFirmware(_ key: String) {}
 }
 
-/// Name, otherwise IP.
+/// Name, otherwise address.
 public func label(_ d: AxisDevice) -> String { d.name.isEmpty ? d.ip : d.name }
 
 /// Checks the credentials and reads model, firmware and the configured host name. The result
@@ -299,7 +465,7 @@ public func label(_ d: AxisDevice) -> String { d.name.isEmpty ? d.ip : d.name }
 public func loginInfo(_ c: VapixClient) async throws -> AxisDevice {
     try await c.checkLogin()
     let info = try await c.basicInfo()
-    var out = AxisDevice(model: info.model, firmware: info.firmware, unlocked: true, online: true)
+    var out = AxisDevice(serial: info.serial, model: info.model, firmware: info.firmware, unlocked: true, online: true)
     if let n = try? await c.network(), !n.hostname.isEmpty {
         out.hostname = n.hostname.lowercased()
         out.hostnameSet = true
@@ -310,7 +476,8 @@ public func loginInfo(_ c: VapixClient) async throws -> AxisDevice {
 /// Adds the identity of the device to a `loginInfo` result.
 public func asUpdate(_ info: AxisDevice, _ dev: AxisDevice) -> AxisDevice {
     var u = info
-    u.serial = dev.serial
+    // The list's serial is the identity; the login only supplies it for address-only entries
+    if !dev.serial.isEmpty { u.serial = dev.serial }
     u.ip = dev.ip
     u.port = dev.port
     return u

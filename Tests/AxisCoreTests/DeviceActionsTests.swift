@@ -8,7 +8,9 @@ import Testing
 @MainActor private func makeList() -> DeviceList {
     var opts = DiscoveryOptions(bonjour: false, ssdp: false)
     opts.httpsPort = 1
-    return DeviceList(options: opts)
+    opts.monitor = false
+    opts.neighbors = false
+    return DeviceList(options: opts, preferences: testPreferences())
 }
 
 private func found(_ serial: String, _ cam: FakeCamera, needsSetup: Bool = false) -> AxisDevice {
@@ -39,23 +41,33 @@ private func found(_ serial: String, _ cam: FakeCamera, needsSetup: Bool = false
         list.apply(found("ACCC8E0001A1", cam, needsSetup: true))
         list.statusClicked("ACCC8E0001A1")
         let req = try #require(list.passwordRequest)
-        #expect(!req.alreadySetUp && req.unencrypted)
+        #expect(req.unencrypted && req.setup == InitialSetup(powerFrequency: 50, mount: .ceiling, ipv6: true))
 
         await #expect(throws: ConfigError.self) {
-            try await list.setInitialPassword(req, user: "root", password: "geheim123", repeated: "geheim124")
+            try await list.setInitialPassword(req, user: "root", password: "geheim123", repeated: "geheim124", setup: req.setup)
         }
         await #expect(throws: ConfigError.self) {
-            try await list.setInitialPassword(req, user: "root", password: "kurz", repeated: "kurz")
+            try await list.setInitialPassword(req, user: "root", password: "kurz", repeated: "kurz", setup: req.setup)
         }
-        try await list.setInitialPassword(req, user: "admin", password: "geheim123", repeated: "geheim123")
+        try await list.setInitialPassword(req, user: "admin", password: "geheim123", repeated: "geheim123",
+                                          setup: InitialSetup(powerFrequency: 50, mount: .ceiling, ipv6: false))
         #expect(list.passwordRequest == nil && cam.with { $0.users["admin"] } == "geheim123")
+        // Commissioning: power line frequency, mounting position, IPv6
+        #expect(cam.with { $0.params["ImageSource.I0.CaptureFrequency"] } == "50Hz")
+        #expect(cam.with { $0.params["ImageSource.I0.CameraTiltOrientation"] } == "-90")
+        #expect(cam.with { $0.params["Network.IPv6.Enabled"] } == "no")
+        #expect(cam.with { $0.params["System.CaptureFrequencySet"] } == "yes")
+        #expect(list.prefs.setup.ipv6 == false) // the choice is remembered
         // The new credentials unlock the device right away
         #expect(await eventually { list.registry["ACCC8E0001A1"].map(list.status) == .loggedIn })
-        #expect(list.registry["ACCC8E0001A1"]?.firmware == "11.11.73")
+        #expect(await eventually { list.registry["ACCC8E0001A1"]?.firmware == "11.11.73" })
 
-        // A second attempt explains that a user exists
-        list.requestPassword("ACCC8E0001A1")
-        #expect(list.passwordRequest?.alreadySetUp == true)
+        // Logged in now: the password action changes the password
+        list.passwordAction("ACCC8E0001A1")
+        let change = try #require(list.changePasswordRequest)
+        #expect(change.user == "admin" && list.passwordRequest == nil)
+        try await list.changePassword(change, user: "admin", password: "neuesPasswort", repeated: "neuesPasswort")
+        #expect(cam.with { $0.users["admin"] } == "neuesPasswort" && list.credentials["ACCC8E0001A1"]?.password == "neuesPasswort")
     }
 
     @Test func networkAsksForLoginFirst() async throws {

@@ -5,150 +5,172 @@ import AppKit
 import AxisCore
 import SwiftUI
 
+// Main window. Reference: Linux cmd/ip-tool-for-axis/window.go (columns, render, action bar)
+
 struct DeviceListView: View {
     @Environment(DeviceList.self) private var model
+    @Environment(AppState.self) private var app
+    @Environment(\.openWindow) private var openWindow
     @State private var search = ""
     @State private var sortOrder = [KeyPathComparator(\AxisDevice.ipSortKey)]
 
     private var rows: [AxisDevice] {
-        let q = search.trimmingCharacters(in: .whitespaces)
-        let all = model.devices.filter { d in
-            q.isEmpty || [d.name, d.hostname, d.ip, d.serial, d.model, d.firmware, model.status(d).label]
-                .contains { $0.localizedCaseInsensitiveContains(q) }
-        }
-        return all.sorted(using: sortOrder)
+        model.devices.filter { matches($0, search) }.sorted(using: sortOrder)
     }
 
     var body: some View {
         @Bindable var model = model
-        Table(rows, selection: $model.selection, sortOrder: $sortOrder) {
-            TableColumn(tr("Name"), value: \.name)
-            TableColumn(tr("Host name"), value: \.hostname)
-            TableColumn(tr("IP address"), value: \.ipSortKey) { d in
-                Text(d.ip).monospacedDigit()
+        @Bindable var app = app
+        DeviceTable(rows: rows, selection: $model.selection, sortOrder: $sortOrder)
+            .overlay { emptyState }
+            .searchable(text: $search, placement: .toolbar, prompt: searchPrompt)
+            .toolbar { toolbar }
+            .safeAreaInset(edge: .bottom, spacing: 0) { StatusBar() }
+            .sheet(item: $model.loginRequest) { LoginSheet(request: $0) }
+            .sheet(item: $model.passwordRequest) { PasswordSheet(request: $0) }
+            .sheet(item: $model.changePasswordRequest) { ChangePasswordSheet(request: $0) }
+            .sheet(item: $model.networkRequest) { NetworkSheet(request: $0) }
+            .sheet(item: $model.timeRequest) { TimeSheet(request: $0) }
+            .sheet(item: $model.subnetHint) { SubnetHintSheet(hint: $0) }
+            .sheet(item: $model.confirmation) { ConfirmationSheet(confirmation: $0) }
+            .sheet(isPresented: $app.showManual) { ManualSheet() }
+            .sheet(isPresented: $app.showAbout) { AboutSheet() }
+            .onChange(of: app.liveViewKey) { _, key in
+                if key != nil { openWindow(id: "liveview") }
             }
-            TableColumn(tr("Serial number"), value: \.serial) { d in
-                Text(d.serial).monospaced()
+    }
+
+    @ViewBuilder private var emptyState: some View {
+        if model.devices.isEmpty {
+            ContentUnavailableView {
+                Label(tr("Searching for Axis devices …"), systemImage: "video")
+            } description: {
+                Text(tr("Devices on the local network are found via Bonjour/mDNS and SSDP. Cameras in other networks can be added manually."))
+            } actions: {
+                Button(tr("Add Cameras Manually …")) { app.showManual = true }
             }
-            TableColumn(tr("Model"), value: \.model)
-            TableColumn(tr("Firmware"), value: \.firmware)
-            TableColumn(tr("Connection"), value: \.connection) { d in
-                ConnectionCell(device: d)
+        } else if rows.isEmpty {
+            ContentUnavailableView {
+                Label(tr("No devices match the filter"), systemImage: "magnifyingglass")
+            } description: {
+                Text(tr("Change the search text or clear the filter to see all devices."))
+            } actions: {
+                Button(tr("Clear Filter")) { search = "" }
             }
-            .width(min: 70, ideal: 80)
-            TableColumn(tr("Status"), value: \.statusSortKey) { d in
-                StatusCell(device: d)
-            }
-            .width(min: 130, ideal: 170)
-        }
-        .contextMenu(forSelectionType: String.self) { keys in
-            if keys.count == 1, let d = keys.first.flatMap({ model.registry[$0] }) {
-                if d.online && d.needsSetup != true {
-                    Button(tr("Log In …")) { model.requestLogin(d.key) }
-                }
-                if d.online && d.needsSetup == true {
-                    Button(tr("Set Password …")) { model.requestPassword(d.key) }
-                }
-                Button(tr("Network …")) { Task { await model.open(.network, d.key) } }
-                    .disabled(!d.online)
-                Button(tr("Date & Time …")) { Task { await model.open(.dateTime, d.key) } }
-                    .disabled(!d.online)
-                Button(tr("Open in Browser")) { openInBrowser(d) }
-                    .disabled(!d.online)
-                Divider()
-                Button(tr("Copy IP Address")) { copy(d.ip) }
-                Button(tr("Copy Serial Number")) { copy(d.serial) }
-                Button(tr("Copy Details")) { copy(details(d)) }
-            }
-        } primaryAction: { keys in
-            if keys.count == 1, let d = keys.first.flatMap({ model.registry[$0] }), d.online { openInBrowser(d) }
-        }
-        .overlay {
-            if model.devices.isEmpty {
-                if model.searching {
-                    ContentUnavailableView {
-                        Label(tr("Searching for devices …"), systemImage: "magnifyingglass")
-                    } description: {
-                        Text(tr("Bonjour and SSDP only find devices on this network segment."))
-                    }
-                } else {
-                    ContentUnavailableView {
-                        Label(tr("No devices found"), systemImage: "video.slash")
-                    } description: {
-                        Text(tr("Bonjour and SSDP only find devices on this network segment."))
-                    } actions: {
-                        Button(tr("Refresh")) { model.refresh() }
-                    }
-                }
-            }
-        }
-        .searchable(text: $search, prompt: tr("Filter by name, IP, serial number …"))
-        .toolbar {
-            ToolbarItemGroup {
-                let usable = model.selectedDevice?.online == true
-                Button { model.openSelected(.setPassword) } label: {
-                    Label(tr("Set Password …"), systemImage: "person.badge.key")
-                }
-                .help(tr("Set Password …"))
-                .disabled(model.selectedDevice.map { $0.online && $0.needsSetup == true } != true)
-                Button { model.openSelected(.network) } label: {
-                    Label(tr("Network …"), systemImage: "network")
-                }
-                .help(tr("Network …"))
-                .disabled(!usable)
-                Button { model.openSelected(.dateTime) } label: {
-                    Label(tr("Date & Time …"), systemImage: "clock")
-                }
-                .help(tr("Date & Time …"))
-                .disabled(!usable)
-                Button { model.selectedDevice.map(openInBrowser) } label: {
-                    Label(tr("Open in Browser"), systemImage: "safari")
-                }
-                .help(tr("Open in Browser"))
-                .disabled(model.selectedDevice?.online != true)
-                Button { model.refresh() } label: {
-                    if model.searching {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Label(tr("Refresh"), systemImage: "arrow.clockwise")
-                    }
-                }
-                .help(tr("Refresh"))
-            }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            StatusBar()
-        }
-        .sheet(item: $model.loginRequest) { req in
-            LoginSheet(request: req)
-        }
-        .sheet(item: $model.passwordRequest) { req in
-            PasswordSheet(request: req)
-        }
-        .sheet(item: $model.networkRequest) { req in
-            NetworkSheet(request: req)
-        }
-        .sheet(item: $model.timeRequest) { req in
-            TimeSheet(request: req)
         }
     }
 
-    private func copy(_ s: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(s, forType: .string)
+    private var searchPrompt: String {
+        let n = model.devices.count
+        let shown = rows.count
+        switch n {
+        case 0: return tr("Filter by model, serial number, host name, IP …")
+        case 1: return tr("1 device – filter …")
+        default:
+            return shown > 0 && shown < n ? tr(format: "%d of %d devices – filter …", shown, n)
+                : tr(format: "%d devices – filter …", n)
+        }
     }
 
-    private func details(_ d: AxisDevice) -> String {
-        formatFields([(tr("Name"), d.name), (tr("Host name"), d.hostname), (tr("IP address"), d.ip),
-                      (tr("Serial number"), d.serial), (tr("Model"), d.model), (tr("Firmware"), d.firmware),
-                      (tr("Connection"), d.connection), (tr("Status"), model.status(d).label)])
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .navigation) {
+            Button { model.rescan() } label: { Label(tr("Search Again"), systemImage: "arrow.clockwise") }
+                .help(tr("Search again (⌘R)"))
+            Button { app.showManual = true } label: { Label(tr("Add Cameras"), systemImage: "plus") }
+                .help(tr("Add cameras manually"))
+            LiveIndicator()
+        }
+        ToolbarItemGroup(placement: .primaryAction) {
+            ActionButton(action: .browser, title: tr("Open Website"), icon: "safari")
+            ActionButton(action: .preview, title: tr("Live View"), icon: "video")
+            ActionButton(action: .identify, title: tr("Identify"), icon: "light.beacon.max")
+            ActionButton(action: .setPassword, title: passwordTitle(model.selectedDevice), icon: "key")
+            ActionButton(action: .network, title: tr("Network"), icon: "network")
+            ActionButton(action: .dateTime, title: tr("Date & Time"), icon: "clock")
+            Button { app.openFirmware(model) } label: {
+                Label(tr("Firmware"), systemImage: "arrow.down.circle")
+            }
+            .help(tr("Compare with axis.com and update the firmware"))
+            .disabled(model.selectedDevices.filter(\.online).isEmpty)
+            Button { app.openBatch(model) } label: {
+                Label(tr("Configure Multiple"), systemImage: "list.bullet.rectangle")
+            }
+            .help(tr("Configure several devices at once (select at least two)"))
+            .disabled(model.selectedDevices.filter(\.online).count < 2)
+            if !app.updateTag.isEmpty {
+                Button { app.showUpdate() } label: {
+                    Label(tr("Update Available"), systemImage: "arrow.up.circle.fill")
+                }
+                .help(tr(format: "Version %@ of IP Tool for AXIS is available", app.updateTag))
+            }
+        }
     }
 }
 
-extension AxisDevice: Identifiable {
-    public var id: String { key }
-    /// Sort key for the status column (without the “HTTPS only” setting).
-    var statusSortKey: Int { DeviceStatus.allCases.firstIndex(of: status()) ?? 0 }
+/// The filter predicate.
+func matches(_ d: AxisDevice, _ query: String) -> Bool {
+    let q = query.trimmingCharacters(in: .whitespaces)
+    guard !q.isEmpty else { return true }
+    return [d.model, d.serial, d.hostname, d.ip, d.ipv4, d.preferredIPv6, d.iface, d.firmware, d.name,
+            d.status().label, d.connection, routeText(d)]
+        .contains { $0.localizedCaseInsensitiveContains(q) }
+}
+
+/// A toolbar button for one device action; a lock in the help text shows that it asks for a
+/// login first.
+struct ActionButton: View {
+    @Environment(DeviceList.self) private var model
+    let action: DeviceAction
+    let title: String
+    let icon: String
+
+    var body: some View {
+        let d = model.selectedDevice
+        let locked = d.map { model.requiresLogin($0) && !action.worksWithoutLogin } ?? false
+        Button {
+            if let key = d?.key { Task { await model.open(action, key) } }
+        } label: {
+            Label(title, systemImage: locked ? "lock" : icon)
+        }
+        .help(locked ? tr("Log in required – click to log in") : help)
+        .disabled(!(d.map { $0.online && !$0.ip.isEmpty } ?? false) && !(d.map { model.status($0) == .noRoute } ?? false))
+    }
+
+    private var help: String {
+        switch action {
+        case .browser: tr("Opens the web interface – log in there if required")
+        case .preview: tr("Tries anonymous access; asks for a login only if the camera requires it")
+        case .identify: tr(format: "Flashes the status LED for %d s (some models also play a sound)",
+                           Int(Identify.duration.components.seconds))
+        case .setPassword: model.selectedDevice?.canCreateUser == false
+            ? tr("Change the password of a user") : tr("Create the first administrator (factory state)")
+        default: title
+        }
+    }
+}
+
+/// “Monitoring” indicator: discovery keeps running in the background.
+struct LiveIndicator: View {
+    @Environment(DeviceList.self) private var model
+
+    var body: some View {
+        if model.running {
+            HStack(spacing: 6) {
+                ProgressView().controlSize(.small)
+                Text(tr("Monitoring")).foregroundStyle(.secondary)
+            }
+            .help(tooltip)
+        }
+    }
+
+    private var tooltip: String {
+        var tip = tr(format: "Devices are monitored continuously: ping every %d s, query every %d s. Offline after %d s without a reply (%d s if the device never answers pings).",
+                     2, 10, Int(Monitoring.maxAge), Int(Monitoring.maxAgeNoPing))
+        if let t = model.lastReply {
+            tip += "\n" + tr(format: "Last reply: %@", t.formatted(date: .omitted, time: .standard))
+        }
+        return tip
+    }
 }
 
 /// Device count and the latest notice.
@@ -160,15 +182,23 @@ struct StatusBar: View {
             let n = model.devices.count
             Text(n == 1 ? tr("1 device") : tr(format: "%d devices", n))
                 .foregroundStyle(.secondary)
+            if !model.selection.isEmpty && model.selection.count > 1 {
+                Text(tr(format: "%d selected", model.selection.count)).foregroundStyle(.secondary)
+            }
             Spacer()
             if let notice = model.notice {
                 Text(notice.text)
                     .lineLimit(2)
+                    .textSelection(.enabled)
                     .transition(.opacity)
                     .task(id: notice.id) {
-                        try? await Task.sleep(for: .seconds(6))
+                        try? await Task.sleep(for: .seconds(notice.seconds))
                         withAnimation { model.dismissNotice(notice) }
                     }
+                if let title = notice.actionTitle {
+                    Button(title) { model.noticeAction(notice) }
+                        .controlSize(.small)
+                }
             }
         }
         .font(.callout)
@@ -179,89 +209,13 @@ struct StatusBar: View {
     }
 }
 
-struct ConnectionCell: View {
-    let device: AxisDevice
-
-    var body: some View {
-        switch device.https {
-        case true?:
-            Label("HTTPS", systemImage: "lock.fill")
-                .help(tr("Encrypted (certificate is not verified)"))
-        case false?:
-            Label("HTTP", systemImage: "lock.open")
-                .foregroundStyle(.orange)
-                .help(tr("Unencrypted – the device does not offer HTTPS"))
-        case nil:
-            Text("")
-        }
-    }
+extension AxisDevice: Identifiable {
+    public var id: String { key }
 }
 
-struct StatusCell: View {
-    @Environment(DeviceList.self) private var model
-    let device: AxisDevice
-
-    var body: some View {
-        if model.isBusy(device) {
-            HStack(spacing: 6) {
-                ProgressView().controlSize(.mini)
-                Text(model.checkingLogin.contains(device.key) ? tr("Checking login …") : tr("Querying …"))
-                    .foregroundStyle(.secondary)
-            }
-        } else if model.canClickStatus(device) {
-            Button { model.statusClicked(device.key) } label: { content }
-                .buttonStyle(.plain)
-                .onHover { inside in
-                    if inside { NSCursor.pointingHand.push() } else { NSCursor.pop() }
-                }
-        } else {
-            content
-        }
-    }
-
-    private var status: DeviceStatus { model.status(device) }
-
-    private var content: some View {
-        Label(status.label, systemImage: icon)
-            .foregroundStyle(color)
-            .help(tooltip)
-    }
-
-    private var icon: String {
-        switch status {
-        case .offline: "circle.dashed"
-        case .noHTTPS: "lock.slash"
-        case .noPassword: "exclamationmark.triangle.fill"
-        case .wrongPassword: "key.slash"
-        case .linkLocal: "exclamationmark.triangle"
-        case .loggedIn: "checkmark.circle.fill"
-        case .notLoggedIn: "key"
-        }
-    }
-
-    private var color: Color {
-        switch status {
-        case .offline: .secondary
-        case .noHTTPS, .noPassword, .linkLocal: .orange
-        case .wrongPassword: .red
-        case .loggedIn: .green
-        case .notLoggedIn: .primary
-        }
-    }
-
-    private var tooltip: String {
-        switch status {
-        case .wrongPassword:
-            tr("User name or password rejected (or no administrator rights) – click to log in again")
-        case .loggedIn:
-            tr("Credentials checked")
-        case .notLoggedIn:
-            tr("The device is set up, password not entered yet – click to log in")
-                + (device.isLocked ? "\n" + tr("The device only shows firmware and exact model after logging in.") : "")
-        case .noPassword:
-            tr("No administrator yet – click to set the initial password")
-        default:
-            ""
-        }
-    }
+/// Copies text to the clipboard.
+@MainActor
+func copyToClipboard(_ s: String) {
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(s, forType: .string)
 }

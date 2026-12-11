@@ -87,9 +87,9 @@ private func client(_ cam: FakeCamera, _ user: String = "", _ password: String =
         defer { cam.stop() }
         cam.with { $0.users["root"] = "geheim123" }
         let c = client(cam, "root", "geheim123")
-        _ = try await c.network()
+        _ = try await c.ntp()
         let before = cam.with { $0.calls.count }
-        _ = try await c.network()
+        _ = try await c.ntp()
         #expect(cam.with { $0.calls.count } - before == 1)
     }
 
@@ -123,7 +123,13 @@ private func client(_ cam: FakeCamera, _ user: String = "", _ password: String =
         #expect(try await anon.needsInitialUser())
         await #expect(throws: VapixError.noUser) { try await client(cam, "root", "egal1234").checkLogin() }
         try await anon.createInitialUser("admin", password: "geheim123")
-        #expect(try await !anon.needsInitialUser())
+        if legacy {
+            // Old firmware: once a user exists the heuristic only sees a 401 – that is not
+            // proof of a configured device (AXIS OS 11 answers 401 in factory state too)
+            await #expect(throws: VapixError.setupUnknown) { try await anon.needsInitialUser() }
+        } else {
+            #expect(try await !anon.needsInitialUser())
+        }
         await #expect(throws: VapixError.hasUser) { try await anon.createInitialUser("admin2", password: "geheim123") }
         await #expect(throws: VapixError.auth) { try await client(cam, "admin", "falsch").checkLogin() }
         try await client(cam, "admin", "geheim123").checkLogin()

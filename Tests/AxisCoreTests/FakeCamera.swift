@@ -32,6 +32,16 @@ final class FakeCamera: @unchecked Sendable {
     var dateTimeSet = false
     /// accept connections but never answer (to test timeouts)
     var hang = false
+    /// param.cgi values (without “root.”)
+    var params: [String: String] = ["Brand.Brand": "AXIS", "Brand.ProdNbr": "M3045-V",
+                                    "ImageSource.I0.CaptureFrequency": "60Hz",
+                                    "ImageSource.I0.CameraTiltOrientation": "0",
+                                    "Network.IPv6.Enabled": "yes"]
+    /// findmydevice.cgi: nil = firmware without the API
+    var findMyDevice: Bool? = true
+    /// Last identify call ("find 30", "stop", "led status green 30")
+    var identify = ""
+    var restarted = false
     private var hanging: [NWConnection] = []
 
     static let realm = "AXIS_TEST"
@@ -226,6 +236,9 @@ final class FakeCamera: @unchecked Sendable {
         case "/axis-cgi/pwdgrp.cgi":
             if r.method == "POST" {
                 let form = Self.parseForm(r.body)
+                if form["action"] == "update" && users[form["user"] ?? ""] == nil {
+                    return text("Error: no such user")
+                }
                 users[form["user"] ?? ""] = form["pwd"] ?? ""
                 return text("Created account \(form["user"] ?? "").")
             }
@@ -260,11 +273,30 @@ final class FakeCamera: @unchecked Sendable {
             users = [:]
             return text("OK")
         case "/axis-cgi/param.cgi":
-            if r.query["action"] == "update" {
-                if let h = r.query["Network.HostName"], !h.isEmpty { hostname = h }
+            let q = r.method == "POST" ? Self.parseForm(r.body) : r.query
+            if q["action"] == "update" {
+                if let h = q["Network.HostName"], !h.isEmpty { hostname = h }
+                for (k, v) in q where k != "action" { self.params[k] = v }
                 return text("OK")
             }
-            return text("root.Brand.Brand=AXIS\n")
+            let groups = (q["group"] ?? "").split(separator: ",").map(String.init)
+            let all = self.params
+            let lines = all.keys.sorted().filter { k in groups.contains { k == $0 || k.hasPrefix($0 + ".") } }
+                .map { "root.\($0)=\(all[$0]!)" }
+            if lines.isEmpty { return text("# Error: Error -1 getting param in group '\(q["group"] ?? "")'\n") }
+            return text(lines.joined(separator: "\n") + "\n")
+        case "/axis-cgi/findmydevice.cgi":
+            guard findMyDevice != nil else { return (404, [], Data()) }
+            identify = method == "stop" ? "stop" : "find \(params["duration"] as? Int ?? 0)"
+            return text(#"{"data":{}}"#)
+        case "/axis-cgi/ledcontrol/getleds.cgi":
+            return text(#"<GetLedsResponse><Led><LedName>network</LedName><Color><ColorName>red</ColorName></Color></Led><Led><LedName>status</LedName><Color><ColorName>green</ColorName></Color><Color><ColorName>red</ColorName></Color></Led></GetLedsResponse>"#)
+        case "/axis-cgi/ledcontrol/set.cgi":
+            identify = "led \(r.query["name"] ?? "") \(r.query["color"] ?? "") \(r.query["duration"] ?? "")"
+            return text("<SetLedResponse><Success/></SetLedResponse>")
+        case "/axis-cgi/restart.cgi":
+            restarted = true
+            return text("OK")
         case "/rootdesc1.xml":
             return text("""
                 <?xml version="1.0"?>
@@ -312,4 +344,12 @@ final class OneShot: @unchecked Sendable {
         fired = true
         return true
     }
+}
+
+/// Preferences in a throwaway UserDefaults suite (tests must not touch the user's settings).
+func testPreferences() -> Preferences {
+    let name = "iptoolforaxis-test-\(UUID().uuidString)"
+    let d = UserDefaults(suiteName: name)!
+    d.removePersistentDomain(forName: name)
+    return Preferences(d)
 }

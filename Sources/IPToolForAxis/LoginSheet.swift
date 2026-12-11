@@ -24,6 +24,7 @@ struct LoginSheet: View {
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if request.unencrypted { HTTPWarning() }
             Form {
                 TextField(tr("User name"), text: $request.user)
                     .textContentType(.username)

@@ -60,7 +60,11 @@ private func found(_ cam: FakeCamera, serial: String = "") -> AxisDevice {
         defer { cam.stop() }
         let u = try #require(await Enrichment.enrich(found(cam), httpsOnly: true, httpsPort: closed))
         #expect(u.https == false && u.needsSetup == nil && u.locked == nil)
-        #expect(u.status(httpsOnly: true) == .noHTTPS)
+        // Not reachable via HTTPS: the enrichment doesn't count as a sign of life; merged into
+        // the discovered (online) device the status names the reason
+        var d = found(cam)
+        d.merge(u)
+        #expect(d.status(httpsOnly: true) == .noHTTPS)
     }
 
     @available(macOS 15, *)

@@ -16,9 +16,7 @@ import Testing
 
     /// Every status label is translated.
     @Test func statusLabelsTranslated() {
-        let english = ["Offline", "No HTTPS", "No password set", "Wrong password", "Link-local address",
-                       "Logged in", "Not logged in"]
-        #expect(english.count == DeviceStatus.allCases.count)
+        let english = DeviceStatus.allCases.map(\.englishLabel)
         for e in english { #expect(germanTable[e] != nil, "\(e)") }
     }
 

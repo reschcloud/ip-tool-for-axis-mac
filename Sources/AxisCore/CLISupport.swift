@@ -17,10 +17,13 @@ public struct UsageError: Error, LocalizedError, Equatable {
 /// (“ip-tool-for-axis-cli info 10.0.0.5 -u admin” as well as “ip-tool-for-axis-cli info -u admin 10.0.0.5”).
 public struct Arguments: Sendable, Equatable {
     public var values: [String: String] = [:]
+    /// Flags that may be given several times (`-ip A -ip B`)
+    public var lists: [String: [String]] = [:]
     public var positional: [String] = []
 
     /// Parses `-name value`, `-name=value`, `--name value` and boolean flags (`-y`, `-sync=false`).
-    public init(_ args: [String], valueFlags: Set<String> = [], boolFlags: Set<String> = []) throws(UsageError) {
+    public init(_ args: [String], valueFlags: Set<String> = [], repeatedFlags: Set<String> = [],
+                boolFlags: Set<String> = []) throws(UsageError) {
         var i = 0
         while i < args.count {
             let a = args[i]
@@ -41,13 +44,13 @@ public struct Arguments: Sendable, Equatable {
                     throw UsageError(tr(format: "Invalid value for -%@: %@", name, value ?? ""))
                 }
                 values[name] = ["true", "1", "yes"].contains(v) ? "true" : "false"
-            } else if valueFlags.contains(name) {
+            } else if valueFlags.contains(name) || repeatedFlags.contains(name) {
                 if value == nil {
                     guard i < args.count else { throw UsageError(tr(format: "Option -%@ needs a value", name)) }
                     value = args[i]
                     i += 1
                 }
-                values[name] = value
+                if repeatedFlags.contains(name) { lists[name, default: []].append(value!) } else { values[name] = value }
             } else {
                 throw UsageError(tr(format: "Unknown option %@", a))
             }
@@ -55,6 +58,9 @@ public struct Arguments: Sendable, Equatable {
     }
 
     public subscript(_ name: String) -> String? { values[name] }
+
+    /// All values of a repeatable flag.
+    public func list(_ name: String) -> [String] { lists[name] ?? [] }
 
     public func bool(_ name: String, default def: Bool = false) -> Bool {
         values[name].map { $0 == "true" } ?? def
@@ -77,16 +83,29 @@ public func parseDuration(_ s: String) -> Duration? {
     return nil
 }
 
-/// “10.0.0.5” or “10.0.0.5:8080” → host and HTTP port (default 80).
+/// “10.0.0.5”, “10.0.0.5:8080”, “camera.local”, “fe80::1%en0” or “[2001:db8::1]:8080” →
+/// host and HTTP port (default 80).
 public func parseHostPort(_ s: String) throws(UsageError) -> (host: String, port: Int) {
-    let parts = s.split(separator: ":", omittingEmptySubsequences: false)
-    let host = parts.count == 2 ? String(parts[0]) : s
+    var host = s
+    var portText: Substring?
+    if s.hasPrefix("[") {
+        guard let close = s.firstIndex(of: "]") else { throw UsageError(tr(format: "Invalid address %@", s)) }
+        host = String(s[s.index(after: s.startIndex)..<close])
+        let rest = s[s.index(after: close)...]
+        if !rest.isEmpty {
+            guard rest.hasPrefix(":") else { throw UsageError(tr(format: "Invalid address %@", s)) }
+            portText = rest.dropFirst()
+        }
+    } else if s.filter({ $0 == ":" }).count == 1, let i = s.firstIndex(of: ":") {
+        host = String(s[..<i])
+        portText = s[s.index(after: i)...]
+    }
     var port = 80
-    if parts.count == 2 {
-        guard let p = Int(parts[1]), (1...65535).contains(p) else { throw UsageError(tr(format: "Invalid address %@", s)) }
+    if let portText {
+        guard let p = Int(portText), (1...65535).contains(p) else { throw UsageError(tr(format: "Invalid address %@", s)) }
         port = p
     }
-    guard parts.count <= 2, !host.isEmpty, !host.contains(" ") else {
+    guard !host.isEmpty, !host.contains(" "), !host.contains(":") || IPAddr(host) != nil else {
         throw UsageError(tr(format: "Invalid address %@", s))
     }
     return (host, port)
@@ -113,12 +132,72 @@ public func formatFields(_ fields: [(String, String)]) -> String {
 
 /// The device list as printed by `ip-tool-for-axis-cli list`.
 public func deviceTable(_ devices: [AxisDevice], httpsOnly: Bool) -> String {
-    let header = ["Name", "Host name", "IP address", "Serial number", "Model", "Firmware", "Connection", "Status"]
-        .map { tr($0).uppercased() }
-    let rows = devices.map {
-        [$0.name, $0.hostname, $0.ip, $0.serial, $0.model, $0.firmware, $0.connection, $0.status(httpsOnly: httpsOnly).label]
+    let header = ["Model", "Serial number", "Host name", "IPv4", "IPv6", "Interface", "Firmware", "Ping", "Ping via",
+                  "Route", "Connection", "Status"].map { tr($0).uppercased() }
+    let rows = devices.map { d in
+        [d.model, d.serial, d.hostname, d.ipv4, ipv6Column(d), d.iface, d.firmware, d.pingText, d.pingAddr,
+         routeText(d), d.connection, d.status(httpsOnly: httpsOnly).label]
     }
     return formatTable(header, rows)
+}
+
+/// The preferred IPv6 address; link-local with zone (the interface column disambiguates).
+func ipv6Column(_ d: AxisDevice) -> String {
+    let a = d.preferredIPv6
+    return !a.isEmpty && isIPv6LinkLocal(a) && !d.iface.isEmpty ? a + "%" + d.iface : a
+}
+
+/// “remote”, “local”, “no route” or "" (unknown).
+public func routeText(_ d: AxisDevice) -> String {
+    switch d.route {
+    case "no route": tr("no route")
+    case "remote": tr("remote")
+    case "local": tr("local")
+    default: ""
+    }
+}
+
+/// Notes for devices in a foreign subnet: one per subnet, with the command that makes them
+/// reachable (ADR 0010).
+public func noRouteNotes(_ devices: [AxisDevice]) -> [String] {
+    var seen = Set<String>()
+    var out: [String] = []
+    for d in devices where d.status() == .noRoute {
+        guard let h = reachHint(d.ipv4, iface: d.iface), !h.command.isEmpty, seen.insert(h.command).inserted else { continue }
+        out.append(reachHintText(h))
+    }
+    return out
+}
+
+/// The note for one hint.
+public func reachHintText(_ h: NoRouteHint) -> String {
+    tr(format: "Note: %@ is in %@, but this Mac has no address in that subnet.", h.ip, h.subnet.description)
+        + "\n      " + tr("To reach it temporarily:") + "\n        " + h.command
+}
+
+/// Searches for `duration` and returns the devices. Manual entries are monitored like
+/// discovered devices; devices without a sign of life go offline meanwhile.
+public func discoverDevices(for duration: Duration, manual: [String] = [], options: DiscoveryOptions,
+                            warn: @escaping @Sendable (String) -> Void) async throws -> [AxisDevice] {
+    let entries = try manual.flatMap { (m: String) throws -> [ManualEntry] in try Manual.parse(m) }
+    let session = Discovery.start(options)
+    for e in entries { e.devices.forEach(session.add) }
+    let collector = Task {
+        var registry = DeviceRegistry()
+        for await event in session.events {
+            switch event {
+            case let .device(d): registry.update(d)
+            case let .warning(w): warn(w)
+            }
+            registry.expire()
+        }
+        return registry
+    }
+    try? await Task.sleep(for: duration)
+    session.stop()
+    var reg = await collector.value
+    reg.expire()
+    return reg.all
 }
 
 /// `ip-tool-for-axis-cli net`: applies -dhcp, -ip A/PREFIX (with -gw), -hostname (or “dhcp”) and -dns A,B
