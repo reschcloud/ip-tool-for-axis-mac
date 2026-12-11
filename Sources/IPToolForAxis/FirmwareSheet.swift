@@ -230,7 +230,7 @@ struct FirmwareSheet: View {
                                     Picker("", selection: Bindable(r).target) {
                                         Text(tr("Don't update")).tag(0)
                                         ForEach(Array(r.choices.enumerated()), id: \.offset) { i, c in
-                                            Text("\(c.version) – \(c.label)").tag(i + 1)
+                                            Text(verbatim: "\(c.version) – \(c.label)").tag(i + 1)
                                         }
                                         if let f = fw.file {
                                             Text(tr(format: "File: %@", f.lastPathComponent)).tag(r.choices.count + 1)

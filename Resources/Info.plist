@@ -30,11 +30,11 @@
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.utilities</string>
 	<key>NSHumanReadableCopyright</key>
-	<string>© 2026 Michael Resch – EUPL-1.2</string>
+	<string>© 2026 Michael Resch – EUPL-1.2. Not an official Axis product.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>IP Tool for AXIS finds Axis cameras on the local network and configures them.</string>
+	<string>IP Tool for AXIS finds Axis cameras on the local network, monitors and configures them.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_axis-video._tcp</string>

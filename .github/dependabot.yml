@@ -1,0 +1,11 @@
+# Dependabot: weekly update PRs for GitHub Actions (the project has no package dependencies).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      actions:
+        patterns: ["*"]

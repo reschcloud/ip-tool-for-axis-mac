@@ -1,3 +1,19 @@
+# Secrets and local configuration – never commit (AGENTS.md, "Conventions").
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+# self-signed test certificate of the fake camera (password "test")
+!Tests/AxisCoreTests/Fixtures/fake-camera.p12
+CLAUDE.local.md
+
+# Runtime data and backups – may contain personal data.
+backups/
+
+# Build output
 .build/
 build/
 dist/
@@ -6,4 +22,7 @@ dist/
 xcuserdata/
 DerivedData/
 .DS_Store
-CLAUDE.local.md
+
+# Local editor and coding-agent settings
+.claude/
+.vscode/

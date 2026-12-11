@@ -193,7 +193,6 @@ public final class DeviceList {
         if !ch.removed.isEmpty { moveState(from: ch.removed, to: ch.key) }
         if let seen = d.lastSeen, lastReply.map({ seen > $0 }) ?? true { lastReply = seen }
         refreshInfo(ch.key)
-        checkFirmware(ch.key)
     }
 
     /// Moves selection, credentials and query state when a device is re-keyed (IP → serial).
@@ -452,9 +451,6 @@ public final class DeviceList {
         d.client(user: c?.user ?? "", password: c?.password ?? "", httpsOnly: httpsOnly,
                  defaultHTTPSPort: options.httpsPort)
     }
-
-    /// Hook for the firmware hint (FirmwareCheck.swift).
-    func checkFirmware(_ key: String) {}
 }
 
 /// Name, otherwise address.
