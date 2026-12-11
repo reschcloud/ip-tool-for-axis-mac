@@ -78,6 +78,7 @@ app:
 	# Localized Info.plist values (local network dialog); app texts come from AxisCore (tr)
 	cp -R Resources/en.lproj Resources/de.lproj "$(APP)/Contents/Resources/"
 	cp LICENSE "$(APP)/Contents/Resources/LICENSE.txt"
+	cp Resources/AppIcon.icns "$(APP)/Contents/Resources/AppIcon.icns"
 	xattr -cr "$(APP)"
 	codesign --force --sign "$(SIGN_ID)" --options runtime "$(APP)"
 

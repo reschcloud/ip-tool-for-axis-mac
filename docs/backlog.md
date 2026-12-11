@@ -19,7 +19,6 @@ go into an ADR.
 
 - [ ] Developer ID signing and notarization (ADR 0007), then a Homebrew cask.
 - [ ] German translation of `batch -h` and `firmware -h` (CLI help texts of the subcommands).
-- [ ] App icon (without Axis branding).
 
 ## Ideas, not decided
 

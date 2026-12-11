@@ -10,6 +10,7 @@ path = [
   "docs/release-notes/*.template",
   "**/*.png",
   "**/*.p12",
+  "**/*.icns",
   "Resources/Info.plist",
   "Resources/*.lproj/*.strings",
   ".github/**",
