@@ -96,7 +96,7 @@ struct DeviceListView: View {
             ActionButton(action: .browser, title: tr("Open Website"), icon: "safari")
             ActionButton(action: .preview, title: tr("Live View"), icon: "video")
             ActionButton(action: .identify, title: tr("Identify"), icon: "light.beacon.max")
-            ActionButton(action: .setPassword, title: passwordTitle(model.selectedDevice), icon: "key")
+            ActionButton(action: .setPassword, title: tr("Set Password"), icon: "key")
             ActionButton(action: .network, title: tr("Network"), icon: "network")
             ActionButton(action: .dateTime, title: tr("Date & Time"), icon: "clock")
             Button { app.openFirmware(model) } label: {
@@ -138,29 +138,17 @@ struct ActionButton: View {
 
     var body: some View {
         let d = model.selectedDevice
-        let locked = d.map { model.requiresLogin($0) && !action.worksWithoutLogin } ?? false
+        // “Set password” only exists for cameras without a password (factory state); changing an
+        // existing password is in the Device menu
+        let locked = action != .setPassword && (d.map { model.requiresLogin($0) && !action.worksWithoutLogin } ?? false)
         Button {
             if let key = d?.key { Task { await model.open(action, key) } }
         } label: {
-            // The function's icon stays; a small lock shows that a login comes first
-            Label {
-                Text(title)
-            } icon: {
-                Image(systemName: icon)
-                    .overlay(alignment: .bottomTrailing) {
-                        if locked {
-                            Image(systemName: "lock.fill")
-                                .font(.system(size: 8, weight: .bold))
-                                .padding(1.5)
-                                .background(.background, in: Circle())
-                                .offset(x: 5, y: 4)
-                        }
-                    }
-            }
+            Label(title, systemImage: locked ? "lock" : icon)
         }
-        .help(locked ? (action == .setPassword ? tr("Log in required – then the password can be changed")
-                                               : tr("Log in required – click to log in")) : help)
-        .disabled(!(d.map { $0.online && !$0.ip.isEmpty } ?? false) && !(d.map { model.status($0) == .noRoute } ?? false))
+        .help(locked ? tr("Log in required – click to log in") : help)
+        .disabled(action == .setPassword ? !(d.map { $0.online && !$0.ip.isEmpty && $0.canCreateUser && !model.requiresLogin($0) } ?? false)
+                  : !(d.map { $0.online && !$0.ip.isEmpty } ?? false) && !(d.map { model.status($0) == .noRoute } ?? false))
     }
 
     private var help: String {
@@ -169,8 +157,7 @@ struct ActionButton: View {
         case .preview: tr("Tries anonymous access; asks for a login only if the camera requires it")
         case .identify: tr(format: "Flashes the status LED for %d s (some models also play a sound)",
                            Int(Identify.duration.components.seconds))
-        case .setPassword: model.selectedDevice?.canCreateUser == false
-            ? tr("Change the password of a user") : tr("Create the first administrator (factory state)")
+        case .setPassword: tr("Create the first administrator (factory state)")
         default: title
         }
     }

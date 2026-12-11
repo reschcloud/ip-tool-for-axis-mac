@@ -728,5 +728,5 @@ let germanTable: [String: String] = [
     "Version %@ is not available on axis.com for %@": "Version %@ ist auf axis.com für %@ nicht verfügbar",
     "Already installed.": "Bereits installiert.",
     "Installing %@ and resetting to factory defaults – the device restarts.": "Installiere %@ und setze auf Werkseinstellungen zurück – das Gerät startet neu.",
-    "Log in required – then the password can be changed": "Anmeldung erforderlich – danach lässt sich das Passwort ändern",
+    "Set Password": "Passwort setzen",
 ]
