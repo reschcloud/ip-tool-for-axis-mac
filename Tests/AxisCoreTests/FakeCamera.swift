@@ -294,6 +294,22 @@ final class FakeCamera: @unchecked Sendable {
         case "/axis-cgi/ledcontrol/set.cgi":
             identify = "led \(r.query["name"] ?? "") \(r.query["color"] ?? "") \(r.query["duration"] ?? "")"
             return text("<SetLedResponse><Success/></SetLedResponse>")
+        case "/axis-cgi/mjpg/video.cgi":
+            if r.query["resolution"] != nil { return (400, [], Data()) }
+            // two frames, then the stream ends (the real one never does)
+            var body = Data()
+            for i in 0..<2 {
+                let jpeg = Data([0xFF, 0xD8, 0xFF, 0xE0, UInt8(i), 0xFF, 0xD9])
+                body += Data("--myboundary\r\nContent-Type: image/jpeg\r\nContent-Length: \(jpeg.count)\r\n\r\n".utf8)
+                body += jpeg + Data("\r\n".utf8)
+            }
+            body += Data("--myboundary--\r\n".utf8)
+            return (200, [("Content-Type", "multipart/x-mixed-replace; boundary=myboundary")], body)
+        case "/axis-cgi/com/ptz.cgi":
+            calls.append("ptz \(r.query.filter { $0.key != "camera" }.map { "\($0.key)=\($0.value)" }.sorted().joined(separator: "&"))")
+            if r.query["query"] == "position" { return text("pan=0\ntilt=0\nzoom=1\n") }
+            if r.query["query"] == "presetposcam" { return text("presetposno2=Door\npresetposno1=Home\n") }
+            return text("")
         case "/axis-cgi/restart.cgi":
             restarted = true
             return text("OK")

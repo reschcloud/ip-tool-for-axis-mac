@@ -355,6 +355,19 @@ extension DeviceList {
 
     // MARK: - Other
 
+    /// A client for the live view: with the stored credentials, otherwise anonymous
+    /// (cameras may allow anonymous viewers).
+    public func liveClient(_ key: String) -> VapixClient? {
+        guard let d = registry[key], !d.ip.isEmpty else { return nil }
+        return client(d, credentials[key])
+    }
+
+    /// The live view needs a login: ask for it and reopen the live view afterwards.
+    public func liveViewNeedsLogin(_ key: String, error: String? = nil) {
+        if let d = registry[key], d.needsSetup == true { return needsPasswordFirst(key) }
+        requestLogin(key, error: error, then: .preview)
+    }
+
     /// Ends “Identify” early (notice button).
     public func stopIdentify(_ key: String) async {
         guard let d = registry[key], let creds = credentials[key] else { return }

@@ -10,7 +10,3 @@ extension AppState {
     func showUpdate() {}
     func checkForUpdates(manual: Bool) {}
 }
-
-struct LiveViewWindow: View {
-    var body: some View { Text(tr("Live view")) }
-}

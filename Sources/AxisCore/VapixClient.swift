@@ -75,7 +75,7 @@ public actor VapixClient {
     private var secure = false
     private var picked: String?
     private var failedCandidates = Set<String>()
-    private var challenge: AuthChallenge?
+    var challenge: AuthChallenge?
 
     /// `user` may be empty (open endpoints only). `httpsPort` is the device's HTTPS port
     /// (only differs for manual URLs and in tests).
