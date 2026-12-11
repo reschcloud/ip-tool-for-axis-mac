@@ -220,32 +220,23 @@ struct ActionButton: View {
 
     var body: some View {
         let d = model.selectedDevice
-        // “Set password” only exists for cameras without a password (factory state); changing an
-        // existing password is in the Device menu
-        let locked = action != .setPassword && (d.map { model.requiresLogin($0) && !action.worksWithoutLogin } ?? false)
+        // “Set Password” in factory state, otherwise “Change Password” (asks for the login first)
+        let name = action == .setPassword && d?.canCreateUser == false ? tr("Change Password") : title
         Button {
             if let key = d?.key { Task { await model.open(action, key) } }
         } label: {
-            // Always the action's own icon; the login requirement is in the tooltip (the login
-            // dialog opens first anyway)
-            Label(title, systemImage: icon)
+            // Always the action's own icon; the login requirement is in the tooltip
+            Label(name, systemImage: icon)
         }
-        .help(locked ? tr("Log in required – click to log in") : help)
-        .disabled(action == .setPassword ? !(d.map { $0.online && !$0.ip.isEmpty && $0.canCreateUser && !model.requiresLogin($0) } ?? false)
-                  : !(d.map { $0.online && !$0.ip.isEmpty } ?? false) && !(d.map { model.status($0) == .noRoute } ?? false))
+        .help(tooltip(name, d))
+        .disabled(!(d.map { $0.online && !$0.ip.isEmpty } ?? false) && !(d.map { model.status($0) == .noRoute } ?? false))
     }
 
-    private var help: String {
-        switch action {
-        case .browser: tr("Opens the web interface – log in there if required")
-        case .preview: tr("Tries anonymous access; asks for a login only if the camera requires it")
-        case .identify: tr(format: "Flashes the status LED for %d s (some models also play a sound)",
-                           Int(Identify.duration.components.seconds))
-        case .setPassword: model.selectedDevice?.canCreateUser == true
-            ? tr("Create the first administrator (factory state)")
-            : tr("Only for cameras in factory state. To change a password, use Device › Change Password…")
-        default: title
-        }
+    /// The function's name, with the login requirement if the device needs one.
+    private func tooltip(_ name: String, _ d: AxisDevice?) -> String {
+        guard let d, model.requiresLogin(d) else { return name }
+        return action.worksWithoutLogin ? tr(format: "%@ (login may be required)", name)
+            : tr(format: "%@ (login required)", name)
     }
 }
 

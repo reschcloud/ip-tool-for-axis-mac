@@ -776,4 +776,6 @@ let germanTable: [String: String] = [
     "Configure IPv4": "IPv4 konfigurieren",
     "Using DHCP": "Per DHCP",
     "Manually": "Manuell",
+    "%@ (login may be required)": "%@ (Anmeldung kann erforderlich sein)",
+    "%@ (login required)": "%@ (Anmeldung erforderlich)",
 ]
