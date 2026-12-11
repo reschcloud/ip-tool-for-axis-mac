@@ -71,9 +71,9 @@ public actor VapixClient {
     let scheme: String
     let candidates: [String]
 
-    private var base: String?
+    var base: String?
     private var secure = false
-    private var picked: String?
+    var picked: String?
     private var failedCandidates = Set<String>()
     var challenge: AuthChallenge?
 

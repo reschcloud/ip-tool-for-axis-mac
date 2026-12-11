@@ -109,13 +109,16 @@ struct FirmwareCell: View {
     let device: AxisDevice
 
     var body: some View {
-        if let hint = app.firmwareHint(device) {
-            Label(device.firmware, systemImage: "arrow.up.circle")
-                .foregroundStyle(.blue)
-                .help(hint)
-        } else {
-            Text(device.firmware)
+        Group {
+            if let hint = app.firmwareHint(device) {
+                Label(device.firmware, systemImage: "arrow.up.circle")
+                    .foregroundStyle(.blue)
+                    .help(hint)
+            } else {
+                Text(device.firmware)
+            }
         }
+        .task(id: device.model + "|" + device.firmware) { await app.checkFirmware(device) }
     }
 }
 

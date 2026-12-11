@@ -16,7 +16,10 @@ final class AppState {
     /// Device whose live view should open (the main view opens the window)
     var liveViewKey: String?
     /// Devices for the firmware dialog / batch assistant
-    var firmwareKeys: [String]?
+    var firmware: FirmwareModel?
+    /// model|firmware → newer version on the device's track ("" = none, nil = not checked)
+    var firmwareHints: [String: String] = [:]
+    var updateChecking = false
     var batch: BatchModel?
     /// A newer release of the app (header hint), "" = none
     var updateTag = ""
@@ -42,14 +45,19 @@ final class AppState {
     func open(_ action: DeviceAction, _ key: String, _ model: DeviceList) {
         switch action {
         case .preview: liveViewKey = key
-        case .firmware: firmwareKeys = [key]
+        case .firmware:
+            if firmware == nil { firmware = FirmwareModel(keys: [key], model: model) }
         default: break
         }
     }
 
     func openFirmware(_ model: DeviceList) {
-        let keys = model.selectedDevices.filter(\.online).map(\.key)
-        if !keys.isEmpty { firmwareKeys = keys }
+        let devs = model.selectedDevices.filter(\.online)
+        if let d = devs.first, devs.count == 1, model.requiresLogin(d) {
+            return model.requestLogin(d.key, then: .firmware)
+        }
+        let keys = devs.map(\.key)
+        if !keys.isEmpty { firmware = FirmwareModel(keys: keys, model: model) }
     }
 
     func openBatch(_ model: DeviceList) {
@@ -77,7 +85,64 @@ final class AppState {
         }
     }
 
-    // MARK: - App update check (UpdateCheck.swift)
+    // MARK: - Firmware hint (list)
 
-    func startUpdateCheck() { checkForUpdates(manual: false) }
+    /// Newer firmware on the device's track, for the firmware column.
+    func firmwareHint(_ d: AxisDevice) -> String? {
+        guard firmwareCheck, let v = firmwareHints[d.model + "|" + d.firmware], !v.isEmpty else { return nil }
+        return tr(format: "axis.com has %@ on the current track", v)
+    }
+
+    /// Looks up once per model and firmware whether axis.com has a newer version on the track.
+    func checkFirmware(_ d: AxisDevice) async {
+        let k = d.model + "|" + d.firmware
+        guard firmwareCheck, !d.model.isEmpty, !d.firmware.isEmpty, firmwareHints[k] == nil else { return }
+        firmwareHints[k] = ""
+        do {
+            let (_, ch) = try await FirmwareCatalog.shared.choices(models: [d.model], firmware: d.firmware)
+            firmwareHints[k] = ch.first { $0.labels.contains("Current track") }?.version.description ?? ""
+        } catch {
+            firmwareHints[k] = nil // try again later (offline?)
+        }
+    }
+
+    // MARK: - App update check (ADR 0012)
+
+    func startUpdateCheck() {
+        let tag = prefs.updateTag
+        if updateCheck, !tag.isEmpty, tag != prefs.dismissedUpdate, AppUpdate.isRelease(tag) { updateTag = tag }
+        checkForUpdates(manual: false)
+    }
+
+    func checkForUpdates(manual: Bool) {
+        guard updateCheck || manual, !updateChecking else { return }
+        guard AppUpdate.isRelease(AppVersion.string) else {
+            if manual { updateNotice = tr(format: "Version %@ is a development build; only releases check for updates", AppVersion.string) }
+            return
+        }
+        guard manual || AppUpdate.due(last: prefs.updateCheckedAt) else { return }
+        updateChecking = true
+        Task {
+            defer { updateChecking = false }
+            do {
+                let tag = try await AppUpdate.check(installed: AppVersion.string)
+                prefs.updateCheckedAt = Date()
+                prefs.updateTag = tag
+                updateTag = tag.isEmpty || (!manual && tag == prefs.dismissedUpdate) ? "" : tag
+                if manual { updateNotice = tag.isEmpty ? tr(format: "This is the latest version (%@)", AppVersion.string) : nil }
+                if manual && !tag.isEmpty { showUpdate() }
+            } catch {
+                if manual { updateNotice = tr(format: "Update check failed: %@", error.localizedDescription) }
+            }
+        }
+    }
+
+    var showUpdateDialog = false
+
+    func showUpdate() { showUpdateDialog = !updateTag.isEmpty }
+
+    func dismissUpdate() {
+        prefs.dismissedUpdate = updateTag
+        updateTag = ""
+    }
 }

@@ -436,7 +436,7 @@ public final class DeviceList {
     }
 
     /// Records whether the credentials for `key` are valid (status column).
-    func setAuth(_ key: String, ok: Bool) {
+    public func setAuth(_ key: String, ok: Bool) {
         guard let d = registry[key] else { return }
         var u = AxisDevice(serial: d.serial, ip: d.ip, port: d.port, online: d.online)
         if ok {

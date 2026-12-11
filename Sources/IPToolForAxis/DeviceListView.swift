@@ -36,6 +36,17 @@ struct DeviceListView: View {
             .sheet(isPresented: $app.showManual) { ManualSheet() }
             .sheet(isPresented: $app.showAbout) { AboutSheet() }
             .sheet(item: $app.batch) { BatchSheet(b: $0) }
+            .sheet(item: $app.firmware) { FirmwareSheet(fw: $0) }
+            .alert(tr(format: "Version %@ is available", app.updateTag), isPresented: $app.showUpdateDialog) {
+                Button(tr("Release Notes")) { NSWorkspace.shared.open(AppUpdate.releaseURL(app.updateTag)) }
+                Button(tr("Don't Show Again for This Version")) { app.dismissUpdate() }
+                Button(tr("Close"), role: .cancel) {}
+            } message: {
+                Text(tr(format: "You are using version %@. Download the new version from the release page and replace the app in the Applications folder; your settings stay.", AppVersion.string))
+            }
+            .onChange(of: app.updateNotice) { _, n in
+                if let n { model.show(n); app.updateNotice = nil }
+            }
             .onChange(of: app.liveViewKey) { _, key in
                 if key != nil { openWindow(id: "liveview") }
             }

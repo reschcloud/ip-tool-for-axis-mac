@@ -42,6 +42,8 @@ final class FakeCamera: @unchecked Sendable {
     /// Last identify call ("find 30", "stop", "led status green 30")
     var identify = ""
     var restarted = false
+    /// Head of the last firmware upload (multipart, without the file)
+    var upload: String?
     private var hanging: [NWConnection] = []
 
     static let realm = "AXIS_TEST"
@@ -310,6 +312,12 @@ final class FakeCamera: @unchecked Sendable {
             if r.query["query"] == "position" { return text("pan=0\ntilt=0\nzoom=1\n") }
             if r.query["query"] == "presetposcam" { return text("presetposno2=Door\npresetposno1=Home\n") }
             return text("")
+        case "/axis-cgi/firmwaremanagement.cgi":
+            if r.method == "POST" && (r.headers["content-type"] ?? "").hasPrefix("multipart/") {
+                upload = String(decoding: r.body.prefix(600), as: UTF8.self)
+                return text(#"{"apiVersion":"1.0","data":{"firmwareVersion":"12.11.77"}}"#)
+            }
+            return text(#"{"apiVersion":"1.0","data":{"activeFirmwareVersion":"11.11.73"}}"#)
         case "/axis-cgi/restart.cgi":
             restarted = true
             return text("OK")
