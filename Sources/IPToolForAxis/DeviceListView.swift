@@ -142,9 +142,24 @@ struct ActionButton: View {
         Button {
             if let key = d?.key { Task { await model.open(action, key) } }
         } label: {
-            Label(title, systemImage: locked ? "lock" : icon)
+            // The function's icon stays; a small lock shows that a login comes first
+            Label {
+                Text(title)
+            } icon: {
+                Image(systemName: icon)
+                    .overlay(alignment: .bottomTrailing) {
+                        if locked {
+                            Image(systemName: "lock.fill")
+                                .font(.system(size: 8, weight: .bold))
+                                .padding(1.5)
+                                .background(.background, in: Circle())
+                                .offset(x: 5, y: 4)
+                        }
+                    }
+            }
         }
-        .help(locked ? tr("Log in required – click to log in") : help)
+        .help(locked ? (action == .setPassword ? tr("Log in required – then the password can be changed")
+                                               : tr("Log in required – click to log in")) : help)
         .disabled(!(d.map { $0.online && !$0.ip.isEmpty } ?? false) && !(d.map { model.status($0) == .noRoute } ?? false))
     }
 

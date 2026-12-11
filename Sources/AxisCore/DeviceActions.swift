@@ -17,10 +17,11 @@ public enum DeviceAction: Sendable, Equatable {
     case identify, preview, firmware, browser
 
     /// Works without an app login: the web interface has its own login and live view may be
-    /// open for anonymous viewers.
+    /// open for anonymous viewers. Setting the initial password needs no login either, but
+    /// `requiresLogin` is false in factory state anyway – changing a password does need one.
     public var worksWithoutLogin: Bool {
         switch self {
-        case .browser, .preview, .logIn, .setPassword: true
+        case .browser, .preview, .logIn: true
         default: false
         }
     }
