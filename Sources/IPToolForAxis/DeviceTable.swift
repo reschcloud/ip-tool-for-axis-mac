@@ -7,6 +7,9 @@ import SwiftUI
 
 // Device table. Reference: Linux cmd/ip-tool-for-axis/window.go (columns, render, onRowMenu)
 
+// Cells get the model passed in instead of reading it from the environment: when the filter
+// removes the last row, SwiftUI updates the cells being torn down without the environment
+// object and traps (crash when typing a non-matching search text).
 struct DeviceTable: View {
     @Environment(DeviceList.self) private var model
     @Environment(AppState.self) private var app
@@ -31,14 +34,14 @@ struct DeviceTable: View {
                     .width(min: 50, ideal: 60)
             }
             Group {
-                TableColumn(tr("Firmware"), value: \AxisDevice.firmware) { d in FirmwareCell(device: d) }
-                TableColumn(tr("Route"), value: \AxisDevice.route) { d in RouteCell(device: d) }
+                TableColumn(tr("Firmware"), value: \AxisDevice.firmware) { d in FirmwareCell(app: app, device: d) }
+                TableColumn(tr("Route"), value: \AxisDevice.route) { d in RouteCell(model: model, device: d) }
                     .width(min: 40, ideal: 50)
                 TableColumn(tr("Ping"), value: \AxisDevice.pingSortKey) { d in PingCell(device: d) }
                     .width(min: 60, ideal: 70)
                 TableColumn(tr("Connection"), value: \AxisDevice.connection) { d in ConnectionCell(device: d) }
                     .width(min: 70, ideal: 85)
-                TableColumn(tr("Status"), value: \AxisDevice.statusSortKey) { d in StatusCell(device: d) }
+                TableColumn(tr("Status"), value: \AxisDevice.statusSortKey) { d in StatusCell(model: model, device: d) }
                     .width(min: 130, ideal: 170)
             }
         }
@@ -105,7 +108,7 @@ struct IPv6Cell: View {
 }
 
 struct FirmwareCell: View {
-    @Environment(AppState.self) private var app
+    let app: AppState
     let device: AxisDevice
 
     var body: some View {
@@ -123,7 +126,7 @@ struct FirmwareCell: View {
 }
 
 struct RouteCell: View {
-    @Environment(DeviceList.self) private var model
+    let model: DeviceList
     let device: AxisDevice
 
     var body: some View {
@@ -194,7 +197,7 @@ struct ConnectionCell: View {
 }
 
 struct StatusCell: View {
-    @Environment(DeviceList.self) private var model
+    let model: DeviceList
     let device: AxisDevice
 
     var body: some View {
