@@ -309,12 +309,17 @@ struct LiveViewWindow: View {
             }
         }
         .frame(minWidth: 700, minHeight: 420)
-        .task(id: app.liveViewKey) { await open() }
-        .onDisappear {
-            lv?.stop()
-            lv = nil
-            app.liveViewKey = nil
-        }
+        .task(id: app.liveViewRequest) { await open() }
+        // A Window scene keeps its view after closing, so onDisappear is not enough: stop the
+        // stream when the window closes
+        .background(WindowCloseObserver { close() })
+        .onDisappear { close() }
+    }
+
+    private func close() {
+        lv?.stop()
+        lv = nil
+        app.liveViewKey = nil
     }
 
     private func open() async {
@@ -609,5 +614,43 @@ struct LensSidebar: View {
 
     private func hold(_ icon: String, _ label: String, _ pan: Int, _ tilt: Int) -> some View {
         HoldButton(icon: icon, label: label, start: { lv.move(pan: pan, tilt: tilt) }, stop: { lv.stopMove() })
+    }
+}
+
+/// Calls `onClose` when the hosting window closes.
+struct WindowCloseObserver: NSViewRepresentable {
+    let onClose: () -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let v = NSView()
+        DispatchQueue.main.async { context.coordinator.attach(to: v.window) }
+        return v
+    }
+
+    func updateNSView(_ v: NSView, context: Context) {
+        context.coordinator.onClose = onClose
+        if context.coordinator.window == nil {
+            DispatchQueue.main.async { context.coordinator.attach(to: v.window) }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(onClose) }
+
+    @MainActor final class Coordinator {
+        var onClose: () -> Void
+        weak var window: NSWindow?
+        private var token: NSObjectProtocol?
+
+        init(_ onClose: @escaping () -> Void) { self.onClose = onClose }
+
+        func attach(to w: NSWindow?) {
+            guard let w, w !== window else { return }
+            if let token { NotificationCenter.default.removeObserver(token) }
+            window = w
+            token = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w,
+                                                           queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.onClose() }
+            }
+        }
     }
 }

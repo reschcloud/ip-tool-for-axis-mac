@@ -77,8 +77,8 @@ struct DeviceListView: View {
             .onChange(of: app.updateNotice) { _, n in
                 if let n { model.show(n); app.updateNotice = nil }
             }
-            .onChange(of: app.liveViewKey) { _, key in
-                if key != nil { openWindow(id: "liveview") }
+            .onChange(of: app.liveViewRequest) {
+                if app.liveViewKey != nil { openWindow(id: "liveview") }
             }
     }
 

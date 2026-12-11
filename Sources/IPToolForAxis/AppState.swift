@@ -14,6 +14,9 @@ final class AppState {
     var showManual = false
     /// Device whose live view should open (the main view opens the window)
     var liveViewKey: String?
+    /// Increases with every “Live View” request – the window opens (again) on every change,
+    /// also for the same device after the window was closed
+    var liveViewRequest = 0
     /// Devices for the firmware dialog / batch assistant
     var firmware: FirmwareModel?
     /// model|firmware → newer version on the device's track ("" = none, nil = not checked)
@@ -45,7 +48,9 @@ final class AppState {
     /// Live view and firmware actions (called by the model after a login, if needed).
     func open(_ action: DeviceAction, _ key: String, _ model: DeviceList) {
         switch action {
-        case .preview: liveViewKey = key
+        case .preview:
+            liveViewKey = key
+            liveViewRequest += 1
         case .firmware:
             if firmware == nil { firmware = FirmwareModel(keys: [key], model: model) }
         default: break
