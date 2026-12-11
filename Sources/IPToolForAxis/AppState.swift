@@ -17,7 +17,7 @@ final class AppState {
     var liveViewKey: String?
     /// Devices for the firmware dialog / batch assistant
     var firmwareKeys: [String]?
-    var batchKeys: [String]?
+    var batch: BatchModel?
     /// A newer release of the app (header hint), "" = none
     var updateTag = ""
     var updateNotice: String?
@@ -53,8 +53,11 @@ final class AppState {
     }
 
     func openBatch(_ model: DeviceList) {
-        let keys = model.selectedDevices.filter(\.online).map(\.key)
-        if keys.count >= 2 { batchKeys = keys }
+        let devs = model.selectedDevices.filter { $0.online && !$0.ip.isEmpty }
+        guard devs.count >= 2 else { return model.show(tr("Please select at least two reachable devices")) }
+        var creds: [String: Credentials] = [:]
+        for d in devs { creds[d.key] = model.verifiedCredentials(d.key) }
+        batch = BatchModel(devices: devs, all: model.devices, creds: creds, setup: prefs.setup)
     }
 
     /// Saves the device list as CSV or JSON (format by file extension).

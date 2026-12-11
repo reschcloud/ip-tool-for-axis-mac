@@ -93,7 +93,7 @@ public actor VapixClient {
     }
 
     /// The same device with other credentials.
-    public func with(user: String, password: String) -> VapixClient {
+    public nonisolated func with(user: String, password: String) -> VapixClient {
         VapixClient(host: host, port: port, user: user, password: password, httpsOnly: httpsOnly,
                     httpsPort: httpsPort, scheme: scheme, candidates: candidates)
     }

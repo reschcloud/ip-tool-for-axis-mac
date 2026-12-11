@@ -368,6 +368,12 @@ extension DeviceList {
         requestLogin(key, error: error, then: .preview)
     }
 
+    /// Verified credentials of a logged-in device (batch: used instead of the shared password).
+    public func verifiedCredentials(_ key: String) -> Credentials? {
+        guard let d = registry[key], d.unlocked else { return nil }
+        return credentials[key]
+    }
+
     /// Ends “Identify” early (notice button).
     public func stopIdentify(_ key: String) async {
         guard let d = registry[key], let creds = credentials[key] else { return }

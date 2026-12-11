@@ -35,6 +35,7 @@ struct DeviceListView: View {
             .sheet(item: $model.confirmation) { ConfirmationSheet(confirmation: $0) }
             .sheet(isPresented: $app.showManual) { ManualSheet() }
             .sheet(isPresented: $app.showAbout) { AboutSheet() }
+            .sheet(item: $app.batch) { BatchSheet(b: $0) }
             .onChange(of: app.liveViewKey) { _, key in
                 if key != nil { openWindow(id: "liveview") }
             }
