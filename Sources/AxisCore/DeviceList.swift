@@ -107,6 +107,9 @@ public final class DeviceList {
     /// Last login query per device
     var infoAt: [String: Date] = [:]
     var credentials: [String: Credentials] = [:]
+    /// Old key → new key of re-keyed devices (IP → serial number): a running login check or
+    /// action captured the old key and must find the device under its current one
+    var renamed: [String: String] = [:]
     var lastUser = "root"
     var lastForAll = false
     let prefs: Preferences
@@ -147,6 +150,7 @@ public final class DeviceList {
         selection = []
         checkingLogin = []
         infoRunning = []
+        renamed = [:]
         let gen = generation
         let s = Discovery.start(options)
         session = s
@@ -204,11 +208,22 @@ public final class DeviceList {
         refreshInfo(ch.key)
     }
 
+    /// The current key of a device that may have been re-keyed since `key` was captured.
+    func currentKey(_ key: String) -> String {
+        var k = key
+        for _ in 0..<8 {
+            guard let n = renamed[k], n != k else { break }
+            k = n
+        }
+        return k
+    }
+
     /// Moves selection, credentials and query state when a device is re-keyed (IP → serial).
     private func moveState(from old: String, to key: String) {
         if selection.remove(old) != nil { selection.insert(key) }
         if let c = credentials.removeValue(forKey: old) { credentials[key] = c }
         if let t = infoAt.removeValue(forKey: old) { infoAt[key] = t }
+        renamed[old] = key
         if checkingLogin.remove(old) != nil { checkingLogin.insert(key) }
         if infoRunning.remove(old) != nil { infoRunning.insert(key) }
     }
@@ -341,27 +356,31 @@ public final class DeviceList {
         let gen = generation
         let creds = Credentials(user: user, password: password)
         checkingLogin.insert(req.key)
-        defer { checkingLogin.remove(req.key) }
+        // The device may be re-keyed meanwhile (the login reveals the serial number)
+        defer { checkingLogin.remove(currentKey(req.key)) }
         do {
             let info = try await loginInfo(client(d, creds))
-            guard gen == generation, let dev = registry[req.key] else { return }
-            credentials[req.key] = creds
-            infoAt[req.key] = Date()
+            let key = currentKey(req.key)
+            guard gen == generation, let dev = registry[key] else { return }
+            credentials[key] = creds
+            infoAt[key] = Date()
             apply(asUpdate(info, dev))
+            let now = currentKey(key)
             if req.then == .logIn { show(tr(format: "%@: logged in", label(dev))) }
-            checkingLogin.remove(req.key)
-            if req.then != .logIn { await open(req.then, req.key) }
-            if req.forAll { await unlockOthers(except: req.key, creds) }
+            checkingLogin.remove(now)
+            if req.then != .logIn { await open(req.then, now) }
+            if req.forAll { await unlockOthers(except: now, creds) }
         } catch VapixError.noUser {
             guard gen == generation else { return }
-            credentials[req.key] = nil
+            credentials[currentKey(req.key)] = nil
             apply(AxisDevice(serial: d.serial, ip: d.ip, port: d.port, needsSetup: true, online: true))
             show("\(label(d)): \(VapixError.noUser.localizedDescription)")
         } catch let e as VapixError where e.isAuth {
             guard gen == generation else { return }
-            setAuth(req.key, ok: false)
-            checkingLogin.remove(req.key)
-            requestLogin(req.key, error: e.localizedDescription, then: req.then)
+            let key = currentKey(req.key)
+            setAuth(key, ok: false)
+            checkingLogin.remove(key)
+            requestLogin(key, error: e.localizedDescription, then: req.then)
         } catch {
             guard gen == generation else { return }
             showError(label(d), userMessage(for: error, host: d.ip))
@@ -389,7 +408,8 @@ public final class DeviceList {
             for (k, c) in targets {
                 group.addTask { (k, try? await loginInfo(c)) }
             }
-            for await (k, info) in group {
+            for await (old, info) in group {
+                let k = currentKey(old)
                 checkingLogin.remove(k)
                 // Other credentials: the status stays as it is
                 guard gen == generation, let info, let dev = registry[k] else { continue }
@@ -427,6 +447,7 @@ public final class DeviceList {
             let result: Result<AxisDevice, any Error>
             do { result = .success(try await loginInfo(c)) } catch { result = .failure(error) }
             guard gen == generation else { return } // searched again meanwhile
+            let key = currentKey(key)
             infoRunning.remove(key)
             checkingLogin.remove(key)
             switch result {

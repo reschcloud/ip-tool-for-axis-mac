@@ -253,7 +253,7 @@ final class FakeCamera: @unchecked Sendable {
             if method == "getNetworkInfo" {
                 return text(#"""
                     {"data":{"system":{"hostname":{"useDhcpHostname":false,"staticHostname":"\#(hostname)"},
-                      "resolver":{"useDhcpResolverInfo":true,"nameServers":["10.0.0.1"]}},
+                      "resolver":{"useDhcpResolverInfo":true,"nameServers":["10.0.0.1"],"staticNameServers":["", "192.0.2.53"]}},
                       "devices":[{"name":"eth0","IPv4":{"configurationMode":"static","staticDefaultRouter":"10.0.0.1",
                       "staticAddressConfigurations":[{"address":"10.0.0.50","prefixLength":24}]}}]}}
                     """#)

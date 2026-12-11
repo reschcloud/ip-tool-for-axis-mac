@@ -47,14 +47,20 @@ extension VapixClient {
                 cfg.address = a.address ?? ""
                 cfg.prefix = a.prefixLength ?? 24
             }
-            cfg.gateway = nonEmpty(v4?.staticDefaultRouter) ?? v4?.defaultRouter ?? ""
+            // With DHCP the active value counts, otherwise the configured one; the other one
+            // only as fallback (static fields may still hold old or empty entries)
+            cfg.gateway = cfg.dhcp ? nonEmpty(v4?.defaultRouter) ?? v4?.staticDefaultRouter ?? ""
+                : nonEmpty(v4?.staticDefaultRouter) ?? v4?.defaultRouter ?? ""
         }
         let h = d?.system?.hostname
         cfg.hostnameFromDHCP = h?.useDhcpHostname ?? false
-        cfg.hostname = nonEmpty(h?.staticHostname) ?? h?.hostname ?? ""
+        cfg.hostname = cfg.hostnameFromDHCP ? nonEmpty(h?.hostname) ?? h?.staticHostname ?? ""
+            : nonEmpty(h?.staticHostname) ?? h?.hostname ?? ""
         let r = d?.system?.resolver
         cfg.dnsFromDHCP = r?.useDhcpResolverInfo ?? false
-        cfg.dns = r?.staticNameServers.flatMap { $0.isEmpty ? nil : $0 } ?? r?.nameServers ?? []
+        let active = (r?.nameServers ?? []).filter { !$0.isEmpty }
+        let configured = (r?.staticNameServers ?? []).filter { !$0.isEmpty }
+        cfg.dns = cfg.dnsFromDHCP ? (active.isEmpty ? configured : active) : (configured.isEmpty ? active : configured)
         cfg.ipv6 = await ipv6Enabled()
         return cfg
     }

@@ -193,17 +193,18 @@ extension DeviceList {
         let gen = generation
         let c = client(d, creds)
         checkingLogin.insert(key)
-        defer { if gen == generation { checkingLogin.remove(key) } }
+        defer { if gen == generation { checkingLogin.remove(currentKey(key)) } }
         do {
             let v = try await op(c)
             return gen == generation ? v : nil
         } catch VapixError.noUser {
             guard gen == generation else { return nil }
-            credentials[key] = nil
+            credentials[currentKey(key)] = nil
             apply(AxisDevice(serial: d.serial, ip: d.ip, port: d.port, needsSetup: true, online: true))
             show("\(label(d)): \(VapixError.noUser.localizedDescription)")
         } catch let e as VapixError where e.isAuth {
             guard gen == generation else { return nil }
+            let key = currentKey(key)
             checkingLogin.remove(key)
             setAuth(key, ok: false)
             requestLogin(key, error: e.localizedDescription, then: then)

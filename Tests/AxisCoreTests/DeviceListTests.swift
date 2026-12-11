@@ -134,4 +134,31 @@ private func found(_ serial: String, _ cam: FakeCamera, locked: Bool = true, nee
         #expect(AxisDevice(ip: "10.0.0.10").ipSortKey < AxisDevice(ip: "2001:db8::1").ipSortKey)
         #expect(AxisDevice(ip: "2001:db8::1").ipSortKey < AxisDevice(ip: "camera.local").ipSortKey)
     }
+
+    /// A device known only by address gets its serial number from the login: the check must
+    /// end (no endless “Checking login …”) and the credentials belong to the new key.
+    @Test func loginRekeysDevice() async throws {
+        let cam = try await FakeCamera.start()
+        defer { cam.stop() }
+        cam.with { $0.users["root"] = "geheim123"; $0.locked = true }
+        let list = makeList()
+        list.apply(AxisDevice(ip: "127.0.0.1", port: cam.port, locked: true, enriched: true, online: true, source: "Manual"))
+        let old = try #require(list.devices.first).key
+        list.requestLogin(old)
+        await list.submitLogin(try #require(list.loginRequest), password: "geheim123")
+        let d = try #require(list.registry["ACCC8E112233"])
+        #expect(list.registry[old] == nil && list.status(d) == .loggedIn)
+        #expect(list.checkingLogin.isEmpty && !list.isBusy(d))
+        #expect(list.credentials["ACCC8E112233"]?.password == "geheim123")
+    }
+
+    /// With DHCP the active DNS servers are shown, not stale static entries.
+    @Test func dnsFromDHCPShowsActiveServers() async throws {
+        let cam = try await FakeCamera.start()
+        defer { cam.stop() }
+        cam.with { $0.users["root"] = "geheim123" }
+        let c = VapixClient(host: "127.0.0.1", port: cam.port, user: "root", password: "geheim123", httpsPort: 1)
+        let n = try await c.network()
+        #expect(n.dnsFromDHCP && n.dns == ["10.0.0.1"])
+    }
 }
