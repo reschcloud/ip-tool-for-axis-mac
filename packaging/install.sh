@@ -30,8 +30,8 @@ if [ "${1:-}" = "--uninstall" ]; then
   [ -e "$APP" ] && as_root /Applications rm -r "$APP"
   [ -e "$CLI" ] && as_root /usr/local/bin rm "$CLI"
   echo "IP Tool for AXIS removed. Settings stay in ~/Library/Preferences/io.github.reschcloud.iptoolforaxis.plist,"
-  echo "the My Axis session in ~/Library/Application Support/ip-tool-for-axis and downloaded firmware in"
-  echo "~/Library/Caches/ip-tool-for-axis – delete them by hand if you no longer need them."
+  echo "the My Axis session in ~/Library/Application Support/ip-tool-for-axis and downloaded firmware"
+  echo "in ~/Library/Caches/ip-tool-for-axis – delete them by hand if you no longer need them."
   exit 0
 fi
 [ $# -eq 0 ] || die "usage: install.sh [--uninstall]"
@@ -62,4 +62,4 @@ unzip -q -o "$tmp/ip-tool-for-axis-cli.zip" -d "$tmp"
 as_root /usr/local/bin install -m 755 "$tmp/ip-tool-for-axis-cli" "$CLI"
 
 echo "Installed: $APP and $CLI ($("$CLI" version))."
-echo "Open “IP Tool for AXIS” from the Applications folder or run ip-tool-for-axis-cli help."
+echo 'Open “IP Tool for AXIS” from the Applications folder or run ip-tool-for-axis-cli help.'
