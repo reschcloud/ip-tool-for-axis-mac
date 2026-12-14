@@ -96,10 +96,17 @@ Passwords are never stored.
 
 ## Security note
 
-The cameras use self-signed certificates. The app prefers HTTPS but accepts these certificates
-without verification and does not pin them: the connection is encrypted, but not protected
-against an active attacker on the network. “Use HTTPS only” in the settings forbids unencrypted
-HTTP. Before a password would be sent over HTTP, the dialog warns.
+Axis cameras ship with self-signed certificates, so the app prefers HTTPS but accepts any
+certificate without verification and does not pin it: the connection is encrypted, but not
+protected against an active attacker on the network. This also applies to cameras with a
+certificate from a public or company CA.
+
+The lock in the Connection column only shows the certificate: green if it is trusted by this
+Mac and valid for the camera's host name, grey otherwise (e.g. self-signed), red for
+unencrypted HTTP. A green lock does not mean that the app's own connections are verified.
+
+“Use HTTPS only” in the settings forbids unencrypted HTTP. Before a password would be sent over
+HTTP, the dialog warns.
 
 ## Privacy
 
