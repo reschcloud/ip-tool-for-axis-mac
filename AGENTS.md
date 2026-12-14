@@ -51,6 +51,9 @@ reuse lint                  # licensing check (CI runs it too)
   (`otool -l … | grep -A4 LC_BUILD_VERSION` shows `sdk 14.0`); AppKit then runs the app in
   compatibility mode without Liquid Glass. `make app` fixes it with `vtool -set-build-version`
   before signing – a bare `swift build` of the app shows the old design.
+- CI and the release build run on `macos-26` runners: the code uses macOS 26 SDK APIs behind
+  `#available` (`ToolbarSpacer`, `safeAreaBar`, `.glassProminent`), which Xcode 16 cannot
+  compile.
 - `swift build --build-tests` compiles all targets, the app included – a broken view also breaks
   the test build.
 - Screenshots of the app window need the Screen Recording permission for the editor/terminal

@@ -36,7 +36,7 @@ jobs:
 
   build:
     name: DMG and CLI
-    runs-on: macos-15
+    runs-on: macos-26
     needs: [checks, verify]
     steps:
       - uses: actions/checkout@v4
