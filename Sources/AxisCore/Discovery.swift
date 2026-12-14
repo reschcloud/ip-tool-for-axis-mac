@@ -14,8 +14,9 @@ import Foundation
 public enum DiscoveryEvent: Sendable, Equatable {
     /// Partial information about a device – merge it with `DeviceRegistry.update`.
     case device(AxisDevice)
-    /// A discovery method does not work (the others keep running).
-    case warning(String)
+    /// A discovery method does not work (the others keep running). `detail` explains the cause
+    /// and what to do (tooltip in the app, second line in the CLI).
+    case warning(String, detail: String? = nil)
 }
 
 /// Throws `PingError`.
@@ -196,10 +197,15 @@ actor Discoverer {
                 }
             }
             if opts.ssdp {
-                group.addTask {
+                group.addTask { [out] in
+                    // A failing round repeats every 10 s: report a warning once, again only
+                    // after it changed or a round succeeded in between
+                    var last: SSDP.Warning?
                     while !Task.isCancelled {
-                        await SSDP.round(host: opts.ssdpHost, port: opts.ssdpPort, listen: opts.ssdpListen,
-                                         emit: emit, warn: warn)
+                        let w = await SSDP.round(host: opts.ssdpHost, port: opts.ssdpPort,
+                                                 listen: opts.ssdpListen, emit: emit)
+                        if let w, w != last { out.yield(.warning(w.text, detail: w.detail)) }
+                        last = w
                         try? await Task.sleep(for: opts.ssdpInterval)
                     }
                 }

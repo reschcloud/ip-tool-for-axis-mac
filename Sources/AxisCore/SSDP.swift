@@ -10,15 +10,21 @@ import os
 enum SSDP {
     static let targets = ["urn:axis-com:service:BasicService:1", "upnp:rootdevice"]
 
-    /// One search round: M-SEARCH, collect replies, load the device descriptions.
-    static func round(host: String, port: UInt16, listen: Duration, emit: @escaping @Sendable (AxisDevice) -> Void,
-                      warn: @escaping @Sendable (String) -> Void) async {
+    struct Warning: Sendable, Equatable {
+        var text: String
+        var detail: String?
+    }
+
+    /// One search round: M-SEARCH, collect replies, load the device descriptions. Returns why
+    /// the search failed, nil if it ran.
+    @discardableResult
+    static func round(host: String, port: UInt16, listen: Duration,
+                      emit: @escaping @Sendable (AxisDevice) -> Void) async -> Warning? {
         let responses: [SSDPResponse]
         do {
             responses = try await search(host: host, port: port, listen: listen)
         } catch {
-            warn(tr(format: "SSDP: %@", error.localizedDescription))
-            return
+            return warning(error)
         }
         var seen = Set<String>()
         await withTaskGroup(of: Void.self) { group in
@@ -31,6 +37,17 @@ enum SSDP {
                 group.addTask { emit(await fetch(ip: r.from, location: loc)) }
             }
         }
+        return nil
+    }
+
+    /// The warning for a failed search. macOS answers the multicast send with “No route to
+    /// host” when local network access is not allowed (or there is no usable network).
+    static func warning(_ error: Error) -> Warning {
+        if (error as? POSIXError)?.code == .EHOSTUNREACH {
+            return Warning(text: tr("SSDP search not possible: no access to the local network"),
+                           detail: tr("macOS rejects the multicast search with “No route to host”. Usually access to the local network is not allowed: System Settings › Privacy & Security › Local Network › IP Tool for AXIS (in Terminal: the terminal app). Otherwise check the network connection, e.g. an active VPN or no network at all. Without SSDP, cameras are found via Bonjour/mDNS or can be added manually."))
+        }
+        return Warning(text: tr(format: "SSDP: %@", error.localizedDescription))
     }
 
     /// Loads the device description, but only from the responding device itself.

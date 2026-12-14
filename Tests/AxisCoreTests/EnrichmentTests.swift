@@ -74,6 +74,13 @@ private func found(_ cam: FakeCamera, serial: String = "") -> AxisDevice {
         let dev = AxisDevice(ip: "127.0.0.1", port: closed, online: true)
         let u = try #require(await Enrichment.enrich(dev, httpsOnly: true, httpsPort: cam.port))
         #expect(u.https == true && u.needsSetup == true && u.serial == "ACCC8E112233" && u.connection == "HTTPS")
+        // No host name known: the lock stays grey
+        #expect(u.certValid == false)
+
+        // Self-signed certificate (like the cameras' default): not valid for the host name
+        let named = AxisDevice(ip: "localhost", port: closed, online: true)
+        let v = try #require(await Enrichment.enrich(named, httpsOnly: true, httpsPort: cam.port))
+        #expect(v.https == true && v.certValid == false)
     }
 
     /// Hanging device: after the time limit there is an empty result rather than none.

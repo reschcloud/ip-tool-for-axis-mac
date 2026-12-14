@@ -124,7 +124,7 @@ struct DeviceListView: View {
 
     @ToolbarContentBuilder private var deviceItems: some CustomizableToolbarContent {
         ToolbarItem(id: "web", placement: .primaryAction) {
-            ActionButton(action: .browser, title: tr("Open Website"), icon: "globe")
+            ActionButton(action: .browser, title: tr("Open Website"), icon: "safari")
         }
         ToolbarItem(id: "live", placement: .primaryAction) {
             ActionButton(action: .preview, title: tr("Live View"), icon: "video")
@@ -275,6 +275,7 @@ struct StatusBar: View {
     @Environment(DeviceList.self) private var model
     /// Devices shown with the current filter
     let shown: Int
+    @State private var hoveringNotice = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -288,13 +289,13 @@ struct StatusBar: View {
             }
             Spacer()
             if let notice = model.notice {
-                Text(notice.text)
-                    .lineLimit(2)
-                    .textSelection(.enabled)
+                NoticeText(notice: notice, hovering: $hoveringNotice)
                     .transition(.opacity)
                     .task(id: notice.id) {
                         AccessibilityNotification.Announcement(notice.text).post()
                         try? await Task.sleep(for: .seconds(notice.seconds))
+                        // Stays while the pointer is on it (the explanation is being read)
+                        while hoveringNotice { try? await Task.sleep(for: .milliseconds(500)) }
                         withAnimation { model.dismissNotice(notice) }
                     }
                 if let title = notice.actionTitle {
@@ -305,6 +306,44 @@ struct StatusBar: View {
         }
         .font(.callout)
         .animation(.default, value: model.notice)
+    }
+}
+
+/// The notice text. With an explanation, an info symbol follows and the explanation opens
+/// right away on hover (a tooltip takes too long) or on click.
+struct NoticeText: View {
+    let notice: Notice
+    @Binding var hovering: Bool
+    @State private var showDetail = false
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(notice.text)
+                .lineLimit(2)
+                .textSelection(.enabled)
+            if notice.detail != nil {
+                Image(systemName: "info.circle")
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(tr("More Information"))
+            }
+        }
+        .help(notice.detail == nil ? notice.text : "")
+        .contentShape(Rectangle())
+        .onHover { inside in
+            hovering = inside
+            if notice.detail != nil { showDetail = inside }
+        }
+        .onTapGesture { if notice.detail != nil { showDetail.toggle() } }
+        .onDisappear { hovering = false }
+        .popover(isPresented: $showDetail, arrowEdge: .top) {
+            Text(notice.detail ?? "")
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: 360, alignment: .leading)
+                .padding()
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(notice.detail ?? "")
     }
 }
 

@@ -24,6 +24,10 @@ CLI commands and flags. New findings go into both. Deliberate macOS deviations:
 - Foreign-subnet command `ifconfig … alias` instead of `ip addr add` (ADR 0009); IPv6 neighbors
   via `ndp` instead of netlink; IPv6-first via URL host instead of dial hook (ADR 0011).
 - Host names validated per RFC 1123 in the network dialog (Linux only checks “not empty”).
+- Device table: host names and addresses are links that open the web interface via that
+  address (link-local IPv6: the URL with zone is copied); route shown as a symbol in the ping
+  column; manually added devices carry an “M” badge; the connection lock is green for a
+  certificate valid for the host name (ADR 0015); a help window in the Help menu.
 - “New address → refresh” compares with the configured address, not the connection address
   (NAT/port forwarding).
 

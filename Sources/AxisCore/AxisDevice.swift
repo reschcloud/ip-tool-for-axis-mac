@@ -56,6 +56,8 @@ public struct AxisDevice: Sendable, Hashable {
     public var enriched = false
     /// Device speaks HTTPS
     public var https: Bool?
+    /// The HTTPS certificate is trusted and valid for the host name (`certificateHostname`)
+    public var certValid: Bool?
     public var online = false
     /// Updates only: the device has signed off (mDNS) → offline
     public var gone = false
@@ -165,6 +167,7 @@ public struct AxisDevice: Sendable, Hashable {
         }
         if let l = u.locked, sameAddr { locked = l }
         if let h = u.https, sameAddr { https = h }
+        if let v = u.certValid, sameAddr { certValid = v }
         if let at = u.pingAt, pingAt.map({ at > $0 }) ?? true, sameAddr {
             ping = u.ping
             pingAt = at
@@ -221,8 +224,10 @@ public struct AxisDevice: Sendable, Hashable {
         }
     }
 
-    /// Address of the web interface. `defaultHTTPSPort` only differs in tests.
-    public func webURLString(defaultHTTPSPort: Int = 443) -> String {
+    /// Address of the web interface. `host` replaces the device address (double click on a
+    /// host name or address cell); a zone stays in the URL then (`%25`), otherwise it is
+    /// dropped. `defaultHTTPSPort` only differs in tests.
+    public func webURLString(host: String? = nil, defaultHTTPSPort: Int = 443) -> String {
         var scheme = "http", port = self.port
         switch self.scheme {
         case "https": scheme = "https"; port = httpsPort != 0 ? httpsPort : defaultHTTPSPort
@@ -230,11 +235,16 @@ public struct AxisDevice: Sendable, Hashable {
         default: if https == true { scheme = "https"; port = defaultHTTPSPort }
         }
         if port == 0 { port = scheme == "https" ? 443 : 80 }
-        let host = ip.contains(":") ? "[\(IPAddr(ip)?.withoutZone.description ?? ip)]" : ip
-        if (scheme == "http" && port == 80) || (scheme == "https" && port == 443) {
-            return "\(scheme)://\(host)/"
+        let urlHost: String
+        if let host {
+            urlHost = host.contains(":") ? "[" + host.replacingOccurrences(of: "%", with: "%25") + "]" : host
+        } else {
+            urlHost = ip.contains(":") ? "[\(IPAddr(ip)?.withoutZone.description ?? ip)]" : ip
         }
-        return "\(scheme)://\(host):\(port)/"
+        if (scheme == "http" && port == 80) || (scheme == "https" && port == 443) {
+            return "\(scheme)://\(urlHost)/"
+        }
+        return "\(scheme)://\(urlHost):\(port)/"
     }
 
     public func webURL(defaultHTTPSPort: Int = 443) -> URL? { URL(string: webURLString(defaultHTTPSPort: defaultHTTPSPort)) }
@@ -280,6 +290,13 @@ public struct AxisDevice: Sendable, Hashable {
         case "http": return ("http", host, http)
         default: return https == true ? ("https", host, defaultHTTPSPort) : ("http", host, http)
         }
+    }
+
+    /// Host name for a URL: mDNS names (stored without domain) get “.local”; a manually
+    /// entered host name is used as is.
+    public var webHostname: String {
+        if hostname.isEmpty { return IPAddr(ip) == nil ? ip : "" }
+        return hostname.contains(".") ? hostname : hostname + ".local"
     }
 
     /// The device requires a login we do not know yet.

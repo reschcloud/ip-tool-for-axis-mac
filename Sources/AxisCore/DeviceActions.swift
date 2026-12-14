@@ -27,6 +27,9 @@ public enum DeviceAction: Sendable, Equatable {
     }
 }
 
+/// The address a double click on a table cell opens the web interface with.
+public enum WebAddress: Sendable { case hostname, ipv4, ipv6 }
+
 /// Create the first administrator (factory state), with commissioning settings.
 public struct PasswordRequest: Identifiable, Sendable, Equatable {
     public let id = UUID()
@@ -428,6 +431,28 @@ extension DeviceList {
     /// Opens the web interface in the default browser (set by the app).
     public func openWeb(_ key: String, viaIPv6: Bool = false) {
         if let url = webURL(key, viaIPv6: viaIPv6) { urlOpener?(url) }
+    }
+
+    /// Click on a host name or address in the table: opens the web interface via exactly that
+    /// address. A link-local IPv6 URL needs the zone (`%25en0`), which cannot be handed to
+    /// the browser by the system: it is copied to the clipboard to paste instead (the context
+    /// menu's “Open Website via IPv6” forwards locally, ADR 0005).
+    public func openWeb(_ key: String, via address: WebAddress) {
+        guard let d = registry[key] else { return }
+        let host = switch address {
+        case .hostname: d.webHostname
+        case .ipv4: d.ipv4
+        case .ipv6: d.ipv6Endpoint
+        }
+        guard !host.isEmpty else { return }
+        if address == .ipv4 && status(d) == .noRoute { return showSubnetHint(key) }
+        let url = d.webURLString(host: host, defaultHTTPSPort: httpsPort)
+        if host.contains("%") {
+            clipboardWriter?(url)
+            show(tr(format: "Copied %@ – paste it into the browser's address bar", url))
+        } else if let u = URL(string: url) {
+            urlOpener?(u)
+        }
     }
 
     /// Device list as CSV or JSON for “Export device list …”.

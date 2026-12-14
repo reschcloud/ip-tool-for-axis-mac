@@ -47,10 +47,16 @@ reuse lint                  # licensing check (CI runs it too)
   `SCRATCH` in the Makefile). Sync services such as Nextcloud set extended attributes that make
   `codesign` fail (“resource fork, Finder information, or similar detritus not allowed”). Always
   pass `--scratch-path` to direct calls, never a bare `swift build`.
+- SwiftPM's universal build writes the deployment target as SDK version into the binary
+  (`otool -l … | grep -A4 LC_BUILD_VERSION` shows `sdk 14.0`); AppKit then runs the app in
+  compatibility mode without Liquid Glass. `make app` fixes it with `vtool -set-build-version`
+  before signing – a bare `swift build` of the app shows the old design.
 - `swift build --build-tests` compiles all targets, the app included – a broken view also breaks
   the test build.
-- Screenshots of the app window are not possible from Claude Code here (VS Code lacks the screen
-  recording permission) – ask the user to look.
+- Screenshots of the app window need the Screen Recording permission for the editor/terminal
+  running the agent (`screencapture -o -l <window id>`, id via `CGWindowListCopyWindowInfo`);
+  resizing the window via System Events and moving the pointer also need Accessibility. The app
+  started by `make run` has its own local network permission (SSDP notice otherwise).
 - Real Bonjour tests only run with `AXIS_NETWORK_TESTS=1 swift test --scratch-path …` (need local
   network access; macOS may ask for VS Code/Terminal). With the macOS firewall on, a fake camera
   is not reachable via the LAN address (loopback is exempt).
@@ -78,7 +84,9 @@ reuse lint                  # licensing check (CI runs it too)
 
 `Sources/IPToolForAxis` – SwiftUI views only: `DeviceListView`/`DeviceTable`, sheets
 (`ConfigSheets`, `OtherSheets`, `LoginSheet`), `LiveView`, `BatchSheet`, `FirmwareSheet` (incl.
-My Axis sign-in with WKWebView), `AppState` (app-level state, export, update check). The
+My Axis sign-in with WKWebView), `HelpView` (Help menu: every function in a sentence or two –
+update it when a menu entry, toolbar action or column changes), `AppState` (app-level state,
+export, update check). The
 Makefile packages it with `Resources/Info.plist` and the `.lproj` folders as
 `IP Tool for AXIS.app` (bundle ID `io.github.reschcloud.iptoolforaxis`). Don't name types
 `Settings` (hides the SwiftUI scene).
@@ -106,7 +114,8 @@ only). `-AppleLanguages '(en)'` is stripped from the arguments.
   and continue afterwards (`DeviceList.open`, `withLogin`). Website and live view are exempt;
   live view tries anonymous access first. Never ask for the same login twice in parallel.
 - HTTPS is probed by TLS handshake on 443 (cached 10 s); fall back to HTTP unless HTTPS-only;
-  certificates are not verified or pinned. A manual URL's scheme/port wins. Warn before sending
+  certificates are not verified or pinned (`certValid` is a separate check for the green lock
+  only, ADR 0015). A manual URL's scheme/port wins. Warn before sending
   passwords over HTTP. URLSession never answers a 401 itself (`performDefaultHandling`);
   `VapixClient` does; URLSession merges several `WWW-Authenticate` headers – `AuthChallenge.parse`
   splits them. ADR 0005.
@@ -123,8 +132,14 @@ only). `-AppleLanguages '(en)'` is stripped from the arguments.
 - UI: standard controls only, so Liquid Glass applies by itself on macOS 26; newer APIs
   (`ToolbarSpacer`, `safeAreaBar`, `.glassProminent`, `presentationSizing`, `pointerStyle`) sit
   behind `#available` with a macOS 14 fallback. Dialogs share one grid (`ConfigSheet`,
-  `DialogButtons`); colour marks glyphs, not text. English titles end in “…” without a space,
+  `DialogButtons`); colour marks glyphs, not text – except clickable cells, which look like
+  links (`LinkText`, `CellLabel(link:)`: link colour, on selected rows primary and underlined). English titles end in “…” without a space,
   the German translations keep the space.
+- Device table: columns fill the window width without horizontal scrolling
+  (`TableWidthFitter` reaches into the NSTableView behind `Table`; keep the summed minimum
+  widths below the window's minimum width). A click on a host name or address (a link) opens
+  the web interface via that address; a link-local IPv6 URL with `%25<zone>` is copied instead.
+  A double click on the row (or Return) opens the network settings.
 - Typed-throws function *types* need the macOS 15 runtime: closure types (`PingFunction`) use
   plain `throws`.
 - ICMP on macOS: unprivileged datagram sockets work, but the kernel neither sets nor filters the

@@ -198,4 +198,28 @@ private func found(_ serial: String, _ cam: FakeCamera, needsSetup: Bool = false
         #expect(throws: ConfigError.self) { try validateInitialPassword(user: "root", password: "geheim123", repeated: "x") }
         #expect(throws: Never.self) { try validateInitialPassword(user: "root", password: "geheim123", repeated: "geheim123") }
     }
+
+    /// Click on an address in the table: the web interface via that address; a link-local IPv6
+    /// URL keeps its zone and goes to the clipboard.
+    @Test func openWebViaAddress() throws {
+        let list = makeList()
+        var opened: [String] = [], copied: [String] = []
+        list.urlOpener = { opened.append($0.absoluteString) }
+        list.clipboardWriter = { copied.append($0) }
+        list.apply(AxisDevice(serial: "ACCC8E000001", ip: "192.168.1.20", hostname: "axis-accc8e000001",
+                              enriched: true, https: true, online: true, iface: "en0",
+                              ipv6: ["fe80::2c4:ccff:fe00:1"]))
+        list.openWeb("ACCC8E000001", via: .hostname)
+        list.openWeb("ACCC8E000001", via: .ipv4)
+        #expect(opened == ["https://axis-accc8e000001.local:1/", "https://192.168.1.20:1/"])
+        list.openWeb("ACCC8E000001", via: .ipv6)
+        #expect(opened.count == 2 && copied == ["https://[fe80::2c4:ccff:fe00:1%25en0]:1/"])
+        #expect(list.notice?.text.contains("%25en0") == true)
+
+        list.apply(AxisDevice(serial: "ACCC8E000002", ip: "2001:db8::5", port: 8080, enriched: true,
+                              online: true, ipv6: ["2001:db8::5"]))
+        list.openWeb("ACCC8E000002", via: .ipv6)
+        list.openWeb("ACCC8E000002", via: .hostname) // no host name: nothing happens
+        #expect(opened.last == "http://[2001:db8::5]:8080/" && opened.count == 3)
+    }
 }

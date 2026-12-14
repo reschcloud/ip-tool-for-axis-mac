@@ -10,7 +10,7 @@ check that informs but never installs.
 
 ## Decision
 
-At most once every 24 hours `https://api.github.com/repos/reschcloud/ip-tool-for-axis-macos/releases/latest`
+At most once every 24 hours `https://api.github.com/repos/reschcloud/ip-tool-for-axis-mac/releases/latest`
 is asked (timeout 5 s, silent when offline). Only standard headers and
 `User-Agent: ip-tool-for-axis/<version>` are sent. Development builds (not `X.Y.Z`) don't check.
 A newer release shows “Update Available” in the toolbar; the dialog links the release notes and

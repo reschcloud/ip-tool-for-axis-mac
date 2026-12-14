@@ -41,6 +41,8 @@ public struct Notice: Identifiable, Sendable, Equatable {
 
     public let id = UUID()
     public var text: String
+    /// Explanation shown on hover
+    public var detail: String?
     public var action: Action?
     /// How long the notice stays
     public var seconds = 6
@@ -120,6 +122,8 @@ public final class DeviceList {
     @ObservationIgnored let forwarder = Forwarder()
     /// Opens URLs (the app sets NSWorkspace)
     @ObservationIgnored public var urlOpener: (@MainActor (URL) -> Void)?
+    /// Writes text to the clipboard (set by the app).
+    @ObservationIgnored public var clipboardWriter: (@MainActor (String) -> Void)?
     /// Live view and firmware dialogs live in the app layer
     @ObservationIgnored public var extraActionHandler: (@MainActor (DeviceAction, String) -> Void)?
     /// Increases with every new search; results of older searches are dropped
@@ -167,7 +171,7 @@ public final class DeviceList {
                 guard let self, self.generation == gen else { break }
                 switch event {
                 case let .device(d): self.apply(d)
-                case let .warning(w): self.show(w)
+                case let .warning(w, detail): self.show(w, detail: detail, seconds: detail == nil ? 6 : 20)
                 }
             }
         }
@@ -254,8 +258,8 @@ public final class DeviceList {
         }
     }
 
-    public func show(_ text: String, action: Notice.Action? = nil, seconds: Int = 6) {
-        notice = Notice(text: text, action: action, seconds: seconds)
+    public func show(_ text: String, detail: String? = nil, action: Notice.Action? = nil, seconds: Int = 6) {
+        notice = Notice(text: text, detail: detail, action: action, seconds: seconds)
     }
 
     /// Shows the error of an action the user started (alert).

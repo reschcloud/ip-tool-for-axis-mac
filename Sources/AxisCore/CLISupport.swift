@@ -187,7 +187,7 @@ public func discoverDevices(for duration: Duration, manual: [String] = [], optio
         for await event in session.events {
             switch event {
             case let .device(d): registry.update(d)
-            case let .warning(w): warn(w)
+            case let .warning(w, detail): warn(detail.map { w + "\n" + $0 } ?? w)
             }
             registry.expire()
         }

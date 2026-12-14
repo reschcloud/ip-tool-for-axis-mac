@@ -74,6 +74,15 @@ private func discover(_ opts: DiscoveryOptions, timeout: Duration = .seconds(10)
 }
 
 @Suite struct DiscoveryTests {
+    /// “No route to host” on the multicast send usually means local network access is denied:
+    /// a short text with an explanation instead of the bare system message.
+    @Test func ssdpNoRouteExplainsLocalNetworkAccess() {
+        let w = SSDP.warning(POSIXError(.EHOSTUNREACH))
+        #expect(!w.text.hasPrefix("SSDP: ") && w.detail != nil)
+        let other = SSDP.warning(POSIXError(.ENETDOWN))
+        #expect(other.text.hasPrefix("SSDP: ") && other.detail == nil)
+    }
+
     @Test func ssdpFindsAndEnriches() async throws {
         let cam = try await FakeCamera.start()
         defer { cam.stop() }

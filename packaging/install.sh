@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: EUPL-1.2
 #
 # Installs or updates IP Tool for AXIS (macOS) from the latest GitHub release:
-#   curl -fsSL https://github.com/reschcloud/ip-tool-for-axis-macos/releases/latest/download/install.sh | sh
+#   curl -fsSL https://github.com/reschcloud/ip-tool-for-axis-mac/releases/latest/download/install.sh | sh
 # Removes it again (settings stay):
 #   curl -fsSL …/install.sh | sh -s -- --uninstall
 #
@@ -12,7 +12,7 @@
 # attribute, so Gatekeeper does not block the ad-hoc signed app.
 set -eu
 
-REPO="reschcloud/ip-tool-for-axis-macos"
+REPO="reschcloud/ip-tool-for-axis-mac"
 BASE="https://github.com/$REPO/releases/latest/download"
 APP="/Applications/IP Tool for AXIS.app"
 CLI="/usr/local/bin/ip-tool-for-axis-cli"

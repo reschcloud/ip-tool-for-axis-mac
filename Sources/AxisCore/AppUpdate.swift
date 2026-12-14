@@ -8,7 +8,7 @@ import Foundation
 // nothing is installed (ADR 0012). Reference: Linux internal/appupdate/check.go
 
 public enum AppUpdate {
-    public static let repository = "reschcloud/ip-tool-for-axis-macos"
+    public static let repository = "reschcloud/ip-tool-for-axis-mac"
     public static let interval: TimeInterval = 24 * 3600
 
     /// A plain X.Y.Z release (development builds like “dev” or X.Y.Z.N.gHASH don't check).

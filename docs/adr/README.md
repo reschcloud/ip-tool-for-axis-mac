@@ -22,3 +22,4 @@ where this app deviates.
 | [0012](0012-design-principles.md) | Follow the macOS Human Interface Guidelines and the shared design principles | accepted |
 | [0013](0013-record-architecture-decisions.md) | Record architecture decisions as ADRs | accepted |
 | [0014](0014-linux-as-reference.md) | The Linux version is the functional reference; deviations are recorded | accepted |
+| [0015](0015-certificate-check-for-display.md) | Check the HTTPS certificate against the host name, for display only | accepted |

@@ -181,7 +181,7 @@ func showAboutPanel() {
             + "© 2026 Michael Resch – " + tr("European Union Public Licence 1.2 (EUPL-1.2)") + "\n",
         attributes: attrs)
     var link = attrs
-    link[.link] = URL(string: "https://github.com/reschcloud/ip-tool-for-axis-macos")!
-    credits.append(NSAttributedString(string: "github.com/reschcloud/ip-tool-for-axis-macos", attributes: link))
+    link[.link] = URL(string: "https://github.com/reschcloud/ip-tool-for-axis-mac")!
+    credits.append(NSAttributedString(string: "github.com/reschcloud/ip-tool-for-axis-mac", attributes: link))
     NSApp.orderFrontStandardAboutPanel(options: [.credits: credits, .applicationName: "IP Tool for AXIS"])
 }

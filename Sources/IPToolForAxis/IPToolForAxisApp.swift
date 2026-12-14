@@ -18,6 +18,7 @@ struct IPToolForAxisApp: App {
                 .frame(minWidth: 960, minHeight: 420)
                 .task {
                     model.urlOpener = { NSWorkspace.shared.open($0) }
+                    model.clipboardWriter = { copyToClipboard($0) }
                     model.extraActionHandler = { action, key in app.open(action, key, model) }
                     model.rescan()
                     app.startUpdateCheck()
@@ -44,7 +45,15 @@ struct IPToolForAxisApp: App {
             CommandMenu(tr("Device")) {
                 DeviceMenu(model: model, app: app)
             }
+            CommandGroup(replacing: .help) {
+                HelpMenuButton()
+            }
         }
+
+        Window(tr("IP Tool for AXIS Help"), id: "help") {
+            HelpView()
+        }
+        .defaultSize(width: 920, height: 720)
 
         Window(tr("Live View"), id: "liveview") {
             LiveViewWindow()

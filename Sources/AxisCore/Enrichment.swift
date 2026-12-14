@@ -40,6 +40,10 @@ public enum Enrichment {
                              scheme: dev.scheme, httpsPort: dev.httpsPort)
         upd.remoteIPv4 = dev.remoteIPv4 ?? (dev.ipv4.isEmpty ? nil : isRemoteIP(dev.ipv4))
         upd.remoteIPv6 = dev.remoteIPv6 ?? (dev.preferredIPv6.isEmpty ? nil : isRemoteIP(dev.preferredIPv6))
+        // In parallel and first: a slow device can use up the whole query time
+        let certName = dev.certificateHostname
+        async let certValid: Bool? = certName.isEmpty ? false : CertificateCheck.valid(
+            address: dev.ip, port: dev.httpsPort != 0 ? dev.httpsPort : httpsPort, hostname: certName)
         var infoError: VapixError?
         do {
             let info = try await c.basicInfo()
@@ -71,6 +75,12 @@ public enum Enrichment {
             upd.https = secure
         } else if known && infoError == .noHTTPS {
             upd.https = false
+        }
+        // Green lock: is the certificate valid for the host name? (display only, ADR 0015)
+        if upd.https == true {
+            upd.certValid = await certValid
+        } else if upd.https == false {
+            upd.certValid = false
         }
         if reachable {
             upd.online = true

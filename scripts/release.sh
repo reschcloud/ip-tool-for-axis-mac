@@ -58,4 +58,4 @@ out=$(sh scripts/version.sh)
 [ "$out" = "$version" ] || die "tag $tag but version.sh reports $out"
 git push origin main "$tag"
 printf '\nPushed %s. The release workflow builds and publishes it:\n' "$tag"
-printf '  https://github.com/reschcloud/ip-tool-for-axis-macos/actions\n'
+printf '  https://github.com/reschcloud/ip-tool-for-axis-mac/actions\n'

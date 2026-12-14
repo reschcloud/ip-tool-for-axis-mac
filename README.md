@@ -10,7 +10,7 @@ Not an official product of Axis Communications AB.
 You need macOS 14 (Sonoma) or later, Apple silicon or Intel.
 
 ```sh
-curl -fsSL https://github.com/reschcloud/ip-tool-for-axis-macos/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/reschcloud/ip-tool-for-axis-mac/releases/latest/download/install.sh | sh
 ```
 
 The script installs **IP Tool for AXIS** into the Applications folder and the command line tool
@@ -23,7 +23,7 @@ start macOS asks for access to the local network – allow it, otherwise no came
 (details: [Uninstall](#uninstall)):
 
 ```sh
-curl -fsSL https://github.com/reschcloud/ip-tool-for-axis-macos/releases/latest/download/install.sh | sh -s -- --uninstall
+curl -fsSL https://github.com/reschcloud/ip-tool-for-axis-mac/releases/latest/download/install.sh | sh -s -- --uninstall
 ```
 
 ### Other installation methods
@@ -81,7 +81,7 @@ version; settings and manually added cameras stay. The app checks GitHub once a 
 **Update Available** in the toolbar; it never updates itself. You can switch the check off in
 the settings. The installed version is in “About IP Tool for AXIS” or
 `ip-tool-for-axis-cli version`; the changes of every version are on the
-[release page](https://github.com/reschcloud/ip-tool-for-axis-macos/releases).
+[release page](https://github.com/reschcloud/ip-tool-for-axis-mac/releases).
 
 ## Uninstall
 

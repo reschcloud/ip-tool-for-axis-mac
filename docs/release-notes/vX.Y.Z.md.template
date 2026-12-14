@@ -5,7 +5,7 @@
 ## Installation
 
 ```sh
-curl -fsSL https://github.com/reschcloud/ip-tool-for-axis-macos/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/reschcloud/ip-tool-for-axis-mac/releases/latest/download/install.sh | sh
 ```
 
 The script installs the app into the Applications folder and `ip-tool-for-axis-cli` into

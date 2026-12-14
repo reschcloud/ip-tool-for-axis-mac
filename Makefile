@@ -27,6 +27,11 @@ ARCHS     ?= --arch arm64 --arch x86_64
 # Signing: "-" = ad hoc; for releases e.g. SIGN_ID="Developer ID Application: …"
 SIGN_ID   ?= -
 PREFIX    ?= /usr/local
+# SwiftPM's multi-arch build (xcbuild) records the deployment target as the SDK version in the
+# binary (LC_BUILD_VERSION "sdk 14.0"). AppKit then runs the app in compatibility mode, without
+# Liquid Glass on macOS 26+. The app binary gets the real SDK version written back (vtool).
+MIN_OS    := 14.0
+SDK_VER   ?= $(shell xcrun --sdk macosx --show-sdk-version)
 
 SWIFT     := swift
 SWIFTOPTS := --scratch-path "$(SCRATCH)"
@@ -73,6 +78,8 @@ app:
 	rm -rf "$(APP)"
 	mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources"
 	install -m 755 "$$($(SWIFT) build -c release $(SWIFTOPTS) $(ARCHS) --show-bin-path)/IPToolForAxis" "$(APP)/Contents/MacOS/IPToolForAxis"
+	vtool -set-build-version macos $(MIN_OS) $(SDK_VER) -replace \
+		-output "$(APP)/Contents/MacOS/IPToolForAxis" "$(APP)/Contents/MacOS/IPToolForAxis"
 	sed -e 's/@VERSION@/$(VERSION)/g' -e 's/@BUNDLE_ID@/$(BUNDLE_ID)/g' \
 		Resources/Info.plist > "$(APP)/Contents/Info.plist"
 	# Localized Info.plist values (local network dialog); app texts come from AxisCore (tr)
