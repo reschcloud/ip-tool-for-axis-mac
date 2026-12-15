@@ -207,9 +207,11 @@ Read the ADRs before changing fundamental behaviour. Index:
 
 - Language: code, comments, commit messages, this file, ADRs, script output and workflow files
   in English; UI in English with German translation (ADR 0008).
+<!-- REUSE-IgnoreStart -->
 - Every new source file starts with `SPDX-FileCopyrightText: 2026 Michael Resch` and
   `SPDX-License-Identifier: EUPL-1.2`. Documentation and files without comment syntax are
   covered by `REUSE.toml`; CI runs `reuse lint`.
+<!-- REUSE-IgnoreEnd -->
 - No third-party dependencies (Apple frameworks only). If that ever changes, add
   `THIRD_PARTY_NOTICES.md`.
 - UI follows the macOS Human Interface Guidelines and the shared design principles (ADR 0012).
