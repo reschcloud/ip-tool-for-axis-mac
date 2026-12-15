@@ -9,28 +9,34 @@ Not an official product of Axis Communications AB.
 
 You need macOS 14 (Sonoma) or later, Apple silicon or Intel.
 
+1. Download **`IP-Tool-for-AXIS.dmg`** from the
+   [latest release](https://github.com/reschcloud/ip-tool-for-axis-mac/releases/latest).
+2. Open it and drag **IP Tool for AXIS** into the Applications folder.
+3. Start the app. It is not notarized yet, so macOS blocks the first start: open
+   System Settings › Privacy & Security and click **Open Anyway** next to “IP Tool for AXIS”.
+4. macOS asks for access to the local network – allow it, otherwise no cameras are found.
+
+**Update:** download the new disk image and replace the app; your settings stay (details:
+[Update](#update)).
+
+**Uninstall:** move the app to the Trash; your settings stay unless you delete them (details:
+[Uninstall](#uninstall)).
+
+### Other installation methods
+
+**Install script** – installs the app *and* the command line tool `ip-tool-for-axis-cli`
+(into `/usr/local/bin`, it asks for your password if needed). The app installed this way starts
+without the “Open Anyway” step:
+
 ```sh
 curl -fsSL https://github.com/reschcloud/ip-tool-for-axis-mac/releases/latest/download/install.sh | sh
 ```
 
-The script installs **IP Tool for AXIS** into the Applications folder and the command line tool
-`ip-tool-for-axis-cli` into `/usr/local/bin` (it asks for your password if needed). On the first
-start macOS asks for access to the local network – allow it, otherwise no cameras are found.
-
-**Update:** run the same command again; your settings stay (details: [Update](#update)).
-
-**Uninstall:** the same script with `--uninstall`; your settings stay unless you delete them
-(details: [Uninstall](#uninstall)):
+Run the same command again to update. To remove the app and the command line tool:
 
 ```sh
 curl -fsSL https://github.com/reschcloud/ip-tool-for-axis-mac/releases/latest/download/install.sh | sh -s -- --uninstall
 ```
-
-### Other installation methods
-
-**Disk image:** download `IP-Tool-for-AXIS.dmg` from the release page and drag the app into the
-Applications folder. The app is not notarized yet: on the first start open it via
-System Settings › Privacy & Security › “Open Anyway”.
 
 **From source** (needs Xcode):
 
@@ -76,8 +82,9 @@ forbids the fallback to HTTP. Firmware downloads need a My Axis sign-in: sign in
 
 ## Update
 
-Run the install command again – it downloads the latest release and replaces the installed
-version; settings and manually added cameras stay. The app checks GitHub once a day and shows
+Download the new `IP-Tool-for-AXIS.dmg` and drag the app into the Applications folder again,
+replacing the old one – or, if you used the install script, run it again. Settings and manually
+added cameras stay. The app checks GitHub once a day and shows
 **Update Available** in the toolbar; it never updates itself. You can switch the check off in
 the settings. The installed version is in “About IP Tool for AXIS” or
 `ip-tool-for-axis-cli version`; the changes of every version are on the
@@ -85,8 +92,10 @@ the settings. The installed version is in “About IP Tool for AXIS” or
 
 ## Uninstall
 
-`install.sh --uninstall` (see Quickstart) or `sudo make uninstall` removes the app and the
-command line tool. Your data stays where it is; delete it by hand if you no longer need it:
+Move **IP Tool for AXIS** from the Applications folder to the Trash. If you installed with the
+script, `install.sh --uninstall` (see [Other installation methods](#other-installation-methods))
+removes the app and the command line tool; `sudo make uninstall` does the same for a build from
+source. Your data stays where it is; delete it by hand if you no longer need it:
 
 - settings and manually added cameras: `~/Library/Preferences/io.github.reschcloud.iptoolforaxis.plist`
 - My Axis session: `~/Library/Application Support/ip-tool-for-axis/`

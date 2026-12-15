@@ -4,14 +4,20 @@
 
 ## Installation
 
+Download **`IP-Tool-for-AXIS.dmg`** below, open it and drag the app into the Applications
+folder. The app is not notarized yet: on the first start open System Settings › Privacy &
+Security and click **Open Anyway**. On the first start macOS also asks for access to the local
+network – allow it, otherwise no cameras are found.
+
+With the command line tool `ip-tool-for-axis-cli` (into `/usr/local/bin`), use the install
+script instead:
+
 ```sh
 curl -fsSL https://github.com/reschcloud/ip-tool-for-axis-mac/releases/latest/download/install.sh | sh
 ```
 
-The script installs the app into the Applications folder and `ip-tool-for-axis-cli` into
-`/usr/local/bin`. Alternatively download `IP-Tool-for-AXIS.dmg` below. Details:
-[README](../../README.md). To remove it again, run the same script with
-`sh -s -- --uninstall`.
+To remove it again, run the same script with `sh -s -- --uninstall`. Details:
+[README](../../README.md).
 
 ## New
 

@@ -195,8 +195,9 @@ P3225-VE Mk II (9.80.x), Q2101-TE (AXIS OS 11.11), I8116-E (12.11.x).
   GitHub release last (the update check trusts `releases/latest`). Fixed asset names
   (`IP-Tool-for-AXIS.dmg`, `ip-tool-for-axis-cli.zip`, `install.sh`, `SHA256SUMS`) are consumed by
   `packaging/install.sh`; change both together. ADR 0007.
-- Signing is ad hoc until a Developer ID exists; `install.sh` (curl sets no quarantine attribute)
-  is the supported way to install. ADR 0007.
+- Signing is ad hoc until a Developer ID exists. README and release notes name the DMG first
+  (simplest for users, needs “Open Anyway” once); `install.sh` (curl sets no quarantine
+  attribute) is the alternative that also installs the CLI. ADR 0007.
 
 ## Architecture decisions
 
@@ -216,7 +217,7 @@ Read the ADRs before changing fundamental behaviour. Index:
   `THIRD_PARTY_NOTICES.md`.
 - UI follows the macOS Human Interface Guidelines and the shared design principles (ADR 0012).
 - `packaging/install.sh` must also uninstall (`--uninstall`) everything it installs; the README
-  Quickstart shows install, update and uninstall. Uninstalling keeps user data; the README says
+  Quickstart shows install, update and uninstall (DMG first, then the script). Uninstalling keeps user data; the README says
   where it lives.
 - The app loads nothing from third parties in the UI; the server-side fetches (update check,
   axis.com firmware catalog) send only what they need and can be switched off.
